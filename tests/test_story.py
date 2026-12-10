@@ -89,3 +89,14 @@ def test_malformed_model_output_is_rejected(monkeypatch):
     monkeypatch.setattr("app.story.urlopen", lambda *a, **k: FakeResponse())
     with pytest.raises(StoryGenerationError, match="valid JSON"):
         GeminiStoryProvider(api_key="secret").generate_script("idea")
+
+
+
+def test_legacy_character_voice_segments_are_ignored():
+    data = sample()
+    data["scenes"][0]["voice_segments"] = [
+        {"text": "Scene 0.", "voice": "creature"}
+    ]
+    result = validate_storyboard(data, "short")
+    assert result["scenes"][0]["narration"] == "Scene 0."
+    assert "voice_segments" not in result["scenes"][0]
