@@ -1,0 +1,53 @@
+import json
+from pathlib import Path
+from app import publisher
+
+
+def test_process_next_publication_uploads_and_marks_scheduled(monkeypatch, tmp_path):
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"video")
+    (tmp_path / "story.json").write_text(json.dumps({
+        "title": "The Door Beneath",
+        "description": "A horror story.",
+        "tags": ["horror"],
+    }))
+    item = {
+        "id": "pub-1", "video_path": str(video),
+        "publish_at": "2099-12-11T10:00:00+00:00",
+    }
+    captured = {}
+    monkeypatch.setattr(publisher, "build_authorized_client", lambda path: "youtube-client")
+    monkeypatch.setattr(publisher, "claim_next_publication", lambda: item)
+    def fake_upload(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return {"id": "yt-video-1"}
+    monkeypatch.setattr(publisher, "upload_video", fake_upload)
+    completed = []
+    monkeypatch.setattr(publisher, "complete_publication",
+                        lambda pub_id, video_id: completed.append((pub_id, video_id)))
+    monkeypatch.setattr(publisher, "fail_publication", lambda *args: None)
+    assert publisher.process_next_publication() is True
+    assert captured["args"][0] == "youtube-client"
+    assert captured["args"][2:5] == ("The Door Beneath", "A horror story.", ["horror"])
+    assert captured["kwargs"]["cleanup"] is True
+    assert completed == [("pub-1", "yt-video-1")]
+
+
+def test_process_next_publication_refuses_near_or_past_publish_time(monkeypatch, tmp_path):
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"video")
+    (tmp_path / "story.json").write_text(json.dumps({
+        "title": "The Door Beneath", "description": "A story.", "tags": []
+    }))
+    item = {"id": "pub-2", "video_path": str(video),
+            "publish_at": "2020-01-01T00:00:00+00:00"}
+    monkeypatch.setattr(publisher, "build_authorized_client", lambda path: "client")
+    monkeypatch.setattr(publisher, "claim_next_publication", lambda: item)
+    failed = []
+    monkeypatch.setattr(publisher, "fail_publication",
+                        lambda pub_id, error: failed.append((pub_id, error)))
+    import pytest
+    with pytest.raises(RuntimeError, match="refusing an immediate public upload"):
+        publisher.process_next_publication()
+    assert failed and failed[0][0] == "pub-2"
