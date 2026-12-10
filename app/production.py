@@ -10,7 +10,9 @@ from pathlib import Path
 
 from app.render import probe_media, render_storyboard
 from app.story import validate_storyboard
-from app.sound_design import generate_horror_ambience
+from app.sound_design import (
+    generate_horror_ambience, generate_scene_sfx, mix_narration_with_sfx,
+)
 
 
 class ProductionError(RuntimeError):
@@ -53,6 +55,8 @@ class ProductionPipeline:
         for index, scene in enumerate(story["scenes"], start=1):
             image_path = workspace / f"scene-{index:03d}.jpg"
             audio_path = workspace / f"scene-{index:03d}.wav"
+            sfx_path = workspace / f"scene-{index:03d}-sfx.wav"
+            mixed_audio_path = workspace / f"scene-{index:03d}-mix.wav"
             if not image_path.is_file() or image_path.stat().st_size == 0:
                 self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
             if not audio_path.is_file() or audio_path.stat().st_size == 0:
@@ -66,9 +70,13 @@ class ProductionPipeline:
             if audio_duration <= 0:
                 raise ProductionError(f"Scene {index} audio has no valid duration.")
             duration = max(float(scene["duration"]), audio_duration + 0.15)
+            if not sfx_path.is_file() or sfx_path.stat().st_size == 0:
+                generate_scene_sfx(scene["sound_effect_prompt"], duration, sfx_path)
+            if not mixed_audio_path.is_file() or mixed_audio_path.stat().st_size == 0:
+                mix_narration_with_sfx(audio_path, sfx_path, mixed_audio_path)
             scenes.append({
                 "image": str(image_path),
-                "audio": str(audio_path),
+                "audio": str(mixed_audio_path),
                 "duration": duration,
             })
             subtitle_entries.append((elapsed, elapsed + duration, scene["narration"]))
