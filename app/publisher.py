@@ -15,6 +15,7 @@ from app.publish_queue import (
 )
 from app.youtube import build_authorized_client, upload_video
 from app.storage import cleanup_after_verified_upload
+from app.notifications import send_telegram_message
 
 log = logging.getLogger("horror.publisher")
 UPLOAD_SAFETY_BUFFER = timedelta(minutes=15)
@@ -85,9 +86,20 @@ def process_next_publication() -> bool:
             warning="; ".join(warnings) if warnings else None,
         )
         log.info("YouTube accepted scheduled video %s for %s", result["id"], item["publish_at"])
+        message = (
+            f"Horror Studio video scheduled on YouTube: https://youtu.be/{result['id']}\n"
+            f"Release time: {item['publish_at']}"
+        )
+        if warnings:
+            message += "\nNote: " + "; ".join(warnings)[:1000]
+        send_telegram_message(message)
         return True
     except Exception as exc:
-        fail_publication(item["id"], str(exc))
+        status = fail_publication(item["id"], str(exc))
+        if status == "failed":
+            send_telegram_message(
+                f"Horror Studio YouTube upload failed after its retries. Publication: {item['id']}\n{str(exc)[:1200]}"
+            )
         raise
 
 
