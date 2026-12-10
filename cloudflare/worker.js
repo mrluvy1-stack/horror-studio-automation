@@ -95,7 +95,8 @@ async function ensureUpcomingJobs(env) {
 }
 async function dispatchNextJob(env) {
   const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='processing'").first();
-  if (Number(active?.n || 0) > 0) return;
+  const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 2)));
+  if (Number(active?.n || 0) >= maxConcurrent) return;
   const now = new Date().toISOString();
   const job = await env.DB.prepare(
     "SELECT * FROM jobs WHERE status='queued' AND publish_at>? ORDER BY publish_at LIMIT 1"
@@ -123,18 +124,22 @@ async function dispatchNextJob(env) {
     });
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 800);
-      const status = Number(job.attempts || 0) + 1 >= 3 ? "failed" : "queued";
+      const status = Number(job.attempts || 0) >= 3 ? "failed" : "queued";
       await env.DB.prepare(
         "UPDATE jobs SET status=?,error=?,started_at=NULL,updated_at=? WHERE id=?"
       ).bind(status, `GitHub dispatch failed (${response.status}): ${detail}`, new Date().toISOString(), job.id).run();
       if (status === "failed") await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
         `Horror Studio could not start production after three attempts. Job ${job.id.slice(0,8)}.`);
+    } else {
+      await dispatchNextJob(env);
     }
   } catch (error) {
-    const status = Number(job.attempts || 0) + 1 >= 3 ? "failed" : "queued";
+    const status = Number(job.attempts || 0) >= 3 ? "failed" : "queued";
     await env.DB.prepare(
       "UPDATE jobs SET status=?,error=?,started_at=NULL,updated_at=? WHERE id=?"
     ).bind(status, "GitHub dispatch network error", new Date().toISOString(), job.id).run();
+    if (status === "failed") await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+      `Horror Studio could not dispatch job ${job.id.slice(0,8)} after three attempts.`);
   }
 }
 async function expireStuckJobs(env) {
@@ -209,7 +214,7 @@ async function handleTelegram(request, env) {
     await telegramSend(env, chatId,
       `Cloudflare image usage today (UTC): ${usage.images}/${usage.limit}.\nRemaining internal budget: ${Math.max(0,usage.limit-usage.images)}.\nGeneration pauses at the cap; no paid upgrade is automatic.`);
   } else if (command === "/auth") {
-    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.YOUTUBE_OAUTH_REDIRECT_URI) {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.YOUTUBE_OAUTH_REDIRECT_URI || !env.TOKEN_ENCRYPTION_KEY) {
       await telegramSend(env, chatId, "YouTube OAuth is not configured on the Cloudflare Worker yet.");
     } else {
       const state = crypto.randomUUID();
@@ -378,6 +383,10 @@ export default {
     if (url.pathname === "/telegram/webhook" && request.method === "POST") return handleTelegram(request, env);
     if (url.pathname === "/oauth/youtube/callback" && request.method === "GET") return oauthCallback(request, env);
     if (url.pathname === "/internal/usage/reserve" && request.method === "POST") return reserveUsage(request, env);
+    if (url.pathname === "/internal/usage" && request.method === "GET") {
+      if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+      return json(await currentUsage(env));
+    }
     if (url.pathname === "/internal/youtube-token" && request.method === "GET") return youtubeToken(request, env);
     if (url.pathname === "/internal/telegram/set-webhook" && request.method === "POST") return setTelegramWebhook(request, env);
     const match = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/complete$/);
