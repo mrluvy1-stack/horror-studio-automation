@@ -24,7 +24,7 @@
 - [x] Fix subtitle rendering so narration audio is retained
 - [ ] Confirm latest full test suite passes
 - [x] Connect queue worker to story/image/voice/render/QA pipeline
-- [ ] Implement actual scheduled uploader for ready jobs only
+- [x] Implement scheduled uploader for ready jobs only; upload ahead and set YouTube publishAt
 - [ ] Telegram dashboard: queue progress, failures, upload receipts
 - [ ] Implement daily image usage monitoring / budget guard
 - [x] Integrate Gemini story generation and local Piper narration with an approved voice
