@@ -1,5 +1,5 @@
 const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
-const UPLOAD_BUFFER_MS = 15 * 60 * 1000;
+const UPLOAD_BUFFER_MS = 2 * 60 * 60 * 1000;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -95,7 +95,7 @@ async function ensureUpcomingJobs(env) {
 }
 async function dispatchNextJob(env) {
   const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='processing'").first();
-  const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 2)));
+  const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 1)));
   if (Number(active?.n || 0) >= maxConcurrent) return;
   const now = new Date().toISOString();
   const job = await env.DB.prepare(
@@ -204,10 +204,10 @@ async function handleTelegram(request, env) {
     await telegramSend(env, chatId, lines.join("\n\n") || "Production queue is empty.");
   } else if (command === "/publish") {
     const rows = await env.DB.prepare(
-      "SELECT kind,status,publish_at,youtube_video_id,error FROM jobs WHERE status='scheduled' ORDER BY publish_at DESC LIMIT 10"
+      "SELECT kind,status,publish_at,youtube_video_id,error,story_json FROM jobs WHERE status='scheduled' ORDER BY publish_at DESC LIMIT 10"
     ).all();
     const lines = (rows.results || []).map(x =>
-      `${x.kind} | ${x.publish_at} | ${x.youtube_video_id ? "https://youtu.be/" + x.youtube_video_id : ""}${x.error ? "\nNote: " + x.error.slice(0,120) : ""}`);
+      `${x.kind} | ${x.publish_at} | ${x.story_json ? (JSON.parse(x.story_json).title || "") : ""} | ${x.youtube_video_id ? "https://youtu.be/" + x.youtube_video_id : ""}${x.error ? "\nNote: " + x.error.slice(0,120) : ""}`);
     await telegramSend(env, chatId, lines.join("\n\n") || "No YouTube videos have been scheduled yet.");
   } else if (command === "/usage") {
     const usage = await currentUsage(env);
@@ -350,8 +350,8 @@ async function completeJob(request, env, jobId) {
   const body = await request.json();
   const stamp = new Date().toISOString();
   if (body.status === "scheduled" && body.youtube_video_id) {
-    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,updated_at=? WHERE id=?")
-      .bind(body.youtube_video_id, body.warning || null, stamp, jobId).run();
+    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,updated_at=? WHERE id=?")
+      .bind(body.youtube_video_id, body.warning || null, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
     await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
       `Horror Studio video scheduled: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "as scheduled"}${body.warning ? "\nNote: " + body.warning.slice(0,700) : ""}`);
   } else {
