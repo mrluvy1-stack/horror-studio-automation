@@ -7,10 +7,12 @@ import logging
 import os
 import re
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.config import settings
+from app.usage import DailyImageBudgetExceeded
 from app.story import GeminiStoryProvider
 from app.cloudflare_images import CloudflareFluxImageProvider
 from app.piper_voice import PiperVoiceProvider
@@ -61,7 +63,8 @@ def mark_job_uploaded(job_id: str, video_id: str, publish_at: str, story: dict):
 
 def report_job(job_id: str, status: str, *, video_id: str | None = None,
                publish_at: str | None = None, warning: str | None = None,
-               error: str | None = None, story: dict | None = None):
+               error: str | None = None, story: dict | None = None,
+               retry_at: str | None = None):
     payload = {
         "status": status,
         "youtube_video_id": video_id,
@@ -69,6 +72,7 @@ def report_job(job_id: str, status: str, *, video_id: str | None = None,
         "warning": warning,
         "error": error,
         "story": story,
+        "retry_at": retry_at,
     }
     return _worker_request(f"/internal/jobs/{job_id}/complete", "POST", payload)
 
@@ -87,6 +91,13 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> di
     if workspace_root not in workspace.parents:
         raise ValueError("Job workspace escaped its root directory.")
     workspace.mkdir(parents=True, exist_ok=True)
+    try:
+        stored = _worker_request(f"/internal/jobs/{job_id}")
+        if stored.get("story_json") and not (workspace / "story.json").is_file():
+            (workspace / "story.json").write_text(stored["story_json"], encoding="utf-8")
+    except Exception:
+        # New jobs have no stored script yet; normal production can proceed.
+        pass
 
     uploaded_video_id = None
     story = None
@@ -139,6 +150,23 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> di
         )
         log.info("Scheduled YouTube video %s for %s", uploaded_video_id, publish_at)
         return {"job_id": job_id, "youtube_video_id": uploaded_video_id, "publish_at": publish_at}
+    except DailyImageBudgetExceeded as exc:
+        retry_at = (
+            datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+            + timedelta(days=1)
+        ).isoformat()
+        try:
+            if story is None and (workspace / "story.json").is_file():
+                story = json.loads((workspace / "story.json").read_text(encoding="utf-8"))
+            report_job(
+                job_id, "deferred", retry_at=retry_at,
+                error=str(exc)[:1800], story=story,
+            )
+        except Exception:
+            log.exception("Could not defer quota-limited job %s", job_id)
+            raise
+        log.warning("Deferred job %s until %s", job_id, retry_at)
+        return {"job_id": job_id, "deferred_until": retry_at}
     except Exception as exc:
         if uploaded_video_id:
             # The video already exists on YouTube. Never report it as retryable or re-upload it.
