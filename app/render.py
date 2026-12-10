@@ -5,6 +5,7 @@ This creates illustrated motion sequences (pan/zoom), not generated live-action 
 import json
 import subprocess
 import tempfile
+import textwrap
 from pathlib import Path
 
 
