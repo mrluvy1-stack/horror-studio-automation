@@ -1,12 +1,23 @@
 services:
-  horror-studio:
+  api:
     build: .
     restart: unless-stopped
     env_file: .env
+    command: ["uvicorn","app.main:app","--host","0.0.0.0","--port","8080"]
     ports:
       - "8080:8080"
     volumes:
       - studio-data:/data
       - ./secrets:/secrets:ro
+  telegram:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    command: ["python","-m","app.telegram_bot"]
+    volumes:
+      - studio-data:/data
+      - ./secrets:/secrets:ro
+    depends_on:
+      - api
 volumes:
   studio-data:
