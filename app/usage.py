@@ -30,6 +30,7 @@ def _remote_request(method: str, path: str, payload: dict | None = None):
         headers={
             "Authorization": f"Bearer {secret}",
             "Content-Type": "application/json",
+            "User-Agent": "HorrorStudioAutomation/1.0 (+https://github.com/mrluvy1-stack/horror-studio-automation)",
         },
         method=method,
     )
