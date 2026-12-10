@@ -10,9 +10,10 @@ from pathlib import Path
 from app.config import settings
 from app.publish_queue import (
     initialize_publish_queue, claim_next_publication,
-    complete_publication, fail_publication,
+    complete_publication, fail_publication, mark_publication_uploaded,
 )
 from app.youtube import build_authorized_client, upload_video
+from app.storage import cleanup_after_verified_upload
 
 log = logging.getLogger("horror.publisher")
 UPLOAD_SAFETY_BUFFER = timedelta(minutes=15)
@@ -42,13 +43,37 @@ def process_next_publication() -> bool:
         if not title or not description or not isinstance(tags, list):
             raise RuntimeError("Story metadata is incomplete; refusing upload.")
         thumbnail = workspace / "thumbnail.jpg"
-        result = upload_video(
-            youtube, str(video_path), title, description, tags,
-            publish_at=item["publish_at"],
-            thumbnail_path=str(thumbnail) if thumbnail.is_file() else None,
-            workspace=str(workspace), cleanup=True,
-        )
-        complete_publication(item["id"], result["id"])
+        warnings = []
+        if item.get("already_uploaded") and item.get("youtube_video_id"):
+            video_id = item["youtube_video_id"]
+            if thumbnail.is_file():
+                try:
+                    from googleapiclient.http import MediaFileUpload
+                    youtube.thumbnails().set(
+                        videoId=video_id, media_body=MediaFileUpload(str(thumbnail))
+                    ).execute()
+                except Exception as exc:
+                    warnings.append(f"thumbnail: {exc}")
+            try:
+                cleanup_after_verified_upload(workspace, {"id": video_id}, keep=("story.json",))
+            except Exception as exc:
+                warnings.append(f"cleanup: {exc}")
+            result = {"id": video_id}
+        else:
+            def record_uploaded(video_id):
+                mark_publication_uploaded(item["id"], video_id)
+            result = upload_video(
+                youtube, str(video_path), title, description, tags,
+                publish_at=item["publish_at"],
+                thumbnail_path=str(thumbnail) if thumbnail.is_file() else None,
+                workspace=str(workspace), cleanup=True,
+                on_uploaded=record_uploaded,
+            )
+        for key in ("_recording_warning", "_thumbnail_error", "_cleanup_error"):
+            if result.get(key):
+                warnings.append(f"{key[1:]}: {result[key]}")
+        complete_publication(item["id"], result["id"],
+                             warning="; ".join(warnings) if warnings else None)
         log.info("YouTube accepted scheduled video %s for %s", result["id"], item["publish_at"])
         return True
     except Exception as exc:
