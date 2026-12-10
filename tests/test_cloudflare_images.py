@@ -122,3 +122,32 @@ def test_cloudflare_daily_quota_error_is_deferred(monkeypatch, tmp_path):
     provider = CloudflareFluxImageProvider(account_id="a", api_token="b")
     with pytest.raises(DailyImageBudgetExceeded, match="daily free neuron allocation"):
         provider.generate_scene("A haunted house", str(tmp_path / "unused.jpg"))
+
+
+
+def test_prompt_variants_keep_safe_scene_context():
+    variants = CloudflareFluxImageProvider._prompt_variants(
+        "Demonic figure in a bloody hallway beside a brass key"
+    )
+    assert len(variants) >= 2
+    assert all(len(item) <= 2048 for item in variants)
+    assert "brass key" in variants[0]
+    assert "bloody" not in variants[0].lower()
+    assert "demonic" not in variants[0].lower()
+
+
+def test_detects_cloudflare_safety_filter_rejection():
+    assert CloudflareFluxImageProvider._is_prompt_rejection(
+        '{"errors":[{"code":8007,"message":"NSFW prompt"}]}'
+    )
+
+
+def test_error_envelope_classifies_safety_rejection():
+    from app.cloudflare_images import CloudflarePromptRejected
+
+    payload = json.dumps({
+        "success": False,
+        "errors": [{"code": 8007, "message": "NSFW prompt"}],
+    }).encode()
+    with pytest.raises(CloudflarePromptRejected):
+        CloudflareFluxImageProvider._decode_image_response(payload)
