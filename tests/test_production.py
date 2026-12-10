@@ -70,3 +70,28 @@ def test_srt_timestamps_and_arrow_sanitization():
     value = ProductionPipeline._make_srt([(0, 3.25, "Wait --> there")])
     assert "00:00:00,000 --> 00:00:03,250" in value
     assert "Wait → there" in value
+
+def test_pipeline_resumes_existing_story_images_and_audio(tmp_path, monkeypatch):
+    story = FakeStory().generate_script("old story", kind="short")
+    (tmp_path / "story.json").write_text(json.dumps(story), encoding="utf-8")
+    for i in range(1, 11):
+        (tmp_path / f"scene-{i:03d}.jpg").write_bytes(b"image")
+        (tmp_path / f"scene-{i:03d}.wav").write_bytes(b"audio")
+    class NoRegenerationStory:
+        def generate_script(self, *args, **kwargs):
+            raise AssertionError("saved story should be reused")
+    class NoRegenerationImage:
+        def generate_scene(self, *args, **kwargs):
+            raise AssertionError("saved images should be reused")
+    class NoRegenerationVoice:
+        def synthesize(self, *args, **kwargs):
+            raise AssertionError("saved narration should be reused")
+    monkeypatch.setattr("app.production.probe_media", lambda p: {"format": {"duration": 2.5}})
+    monkeypatch.setattr("app.production.generate_horror_ambience",
+                        lambda duration, output: (Path(output).write_bytes(b"ambience") or str(output)))
+    def fake_render(scenes, output, **kwargs):
+        Path(output).write_bytes(b"rendered")
+    pipeline = ProductionPipeline(NoRegenerationStory(), NoRegenerationImage(),
+                                   NoRegenerationVoice(), renderer=fake_render)
+    result = pipeline.produce({"kind": "short", "payload": {}}, tmp_path)
+    assert Path(result).read_bytes() == b"rendered"
