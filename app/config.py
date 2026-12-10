@@ -8,12 +8,15 @@ class Settings(BaseSettings):
     telegram_allowed_user_id: str = ""
     admin_api_token: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_max_output_tokens: int = 8192
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"
     cloudflare_image_steps: int = 4
+    piper_voice_id: str = "en_US-john-medium"
+    piper_data_dir: str = "/data/voices"
+    piper_timeout_seconds: int = 180
     youtube_client_secrets_file: str = "/secrets/youtube-client-secret.json"
     youtube_token_file: str = "/data/youtube-token.json"
     shorts_per_day_weekdays: int = 2
