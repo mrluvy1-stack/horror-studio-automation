@@ -31,11 +31,18 @@ class ProductionPipeline:
         workspace = Path(workspace).resolve()
         workspace.mkdir(parents=True, exist_ok=True)
         prompt = str((job.get("payload") or {}).get("prompt", "")).strip()
-        story = self.story_provider.generate_script(prompt, kind=kind)
+        story_file = workspace / "story.json"
+        if story_file.is_file():
+            try:
+                story = json.loads(story_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ProductionError("Saved storyboard is unreadable; refusing to overwrite it.") from exc
+        else:
+            story = self.story_provider.generate_script(prompt, kind=kind)
+            story_file.write_text(
+                json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         story = validate_storyboard(story, kind)
-        (workspace / "story.json").write_text(
-            json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
 
         scenes = []
         subtitle_entries = []
@@ -43,8 +50,10 @@ class ProductionPipeline:
         for index, scene in enumerate(story["scenes"], start=1):
             image_path = workspace / f"scene-{index:03d}.jpg"
             audio_path = workspace / f"scene-{index:03d}.wav"
-            self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
-            self.voice_provider.synthesize(scene["narration"], str(audio_path), voice="narrator")
+            if not image_path.is_file() or image_path.stat().st_size == 0:
+                self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
+            if not audio_path.is_file() or audio_path.stat().st_size == 0:
+                self.voice_provider.synthesize(scene["narration"], str(audio_path), voice="narrator")
             if not image_path.is_file() or image_path.stat().st_size == 0:
                 raise ProductionError(f"Image provider did not create scene {index}.")
             if not audio_path.is_file() or audio_path.stat().st_size == 0:
