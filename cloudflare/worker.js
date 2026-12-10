@@ -155,9 +155,24 @@ async function expireStuckJobs(env) {
       `Horror Studio production timed out for job ${row.id.slice(0,8)}. Check GitHub Actions before retrying.`);
   }
 }
+async function expireMissedJobs(env) {
+  const cutoff = new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString();
+  const now = new Date().toISOString();
+  const missed = await env.DB.prepare(
+    "SELECT id FROM jobs WHERE status='queued' AND publish_at<=? AND (available_at IS NULL OR available_at<=?)"
+  ).bind(cutoff, now).all();
+  for (const row of missed.results || []) {
+    await env.DB.prepare(
+      "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status='queued'"
+    ).bind("Not enough production lead time remains before the scheduled release; this slot was skipped.", now, row.id).run();
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+      `Horror Studio skipped slot ${row.id.slice(0,8)} because there was not enough time to finish production safely.`);
+  }
+}
 async function runScheduler(env) {
   await ensureUpcomingJobs(env);
   await expireStuckJobs(env);
+  await expireMissedJobs(env);
   await dispatchNextJob(env);
 }
 async function scheduleSummary(env) {
