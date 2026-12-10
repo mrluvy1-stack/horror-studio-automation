@@ -31,18 +31,26 @@ def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
     def fake_probe(path):
         return {"format": {"duration": 2.5}}
     calls = {}
+    def fake_ambience(duration, output):
+        Path(output).write_bytes(b"ambient-audio")
+        calls["ambience_duration"] = duration
+        return str(output)
     def fake_render(scenes, output, aspect="vertical", music=None, subtitles=None):
         calls["scenes"] = scenes
         calls["aspect"] = aspect
+        calls["music"] = music
         calls["subtitles"] = Path(subtitles).read_text()
         Path(output).write_bytes(b"rendered-video")
         return {"duration": 25, "width": 1080, "height": 1920}
     monkeypatch.setattr("app.production.probe_media", fake_probe)
+    monkeypatch.setattr("app.production.generate_horror_ambience", fake_ambience)
     pipeline = ProductionPipeline(FakeStory(), FakeImage(), FakeVoice(), renderer=fake_render)
     output = pipeline.produce({"kind": "short", "payload": {"prompt": "haunted school"}}, tmp_path)
     assert Path(output).read_bytes() == b"rendered-video"
     assert len(calls["scenes"]) == 10
     assert calls["aspect"] == "vertical"
+    assert calls["music"] == str(tmp_path / "horror-ambience.wav")
+    assert calls["ambience_duration"] > 0
     assert calls["scenes"][0]["duration"] == 5.0
     assert "Whisper 0" in calls["subtitles"]
     assert json.loads((tmp_path / "story.json").read_text())["title"] == "The Whisper"
