@@ -350,8 +350,8 @@ async function markJobUploaded(request, env, jobId) {
   const body = await request.json();
   if (!body.youtube_video_id) return json({ error: "youtube_video_id_required" }, 400);
   const stamp = new Date().toISOString();
-  await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,started_at=NULL,error=NULL,updated_at=? WHERE id=?")
-    .bind(body.youtube_video_id, stamp, jobId).run();
+  await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,story_json=?,started_at=NULL,error=NULL,updated_at=? WHERE id=?")
+    .bind(body.youtube_video_id, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
   await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
     `Horror Studio video accepted by YouTube: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "scheduled"}`);
   await dispatchNextJob(env);
