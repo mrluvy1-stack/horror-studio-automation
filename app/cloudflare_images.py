@@ -58,8 +58,8 @@ class CloudflareFluxImageProvider:
             "https://api.cloudflare.com/client/v4/accounts/"
             f"{self.account_id}/ai/run/{self.model}"
         )
-        # Workers AI's documented image input field is num_steps (not steps).
-        body = json.dumps({"prompt": prompt, "num_steps": self.steps}).encode("utf-8")
+        # FLUX.1 schnell's model schema names the diffusion-step parameter "steps".
+        body = json.dumps({"prompt": prompt, "steps": self.steps}).encode("utf-8")
         # Reserve against the UTC daily cap before making a billable inference request.
         reserve_image_slot(settings.cloudflare_daily_image_limit)
         request = Request(
