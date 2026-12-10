@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     telegram_allowed_user_id: str = ""
     admin_api_token: str = ""
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash"
+    gemini_max_output_tokens: int = 8192
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"
