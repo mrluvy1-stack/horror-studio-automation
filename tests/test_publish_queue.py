@@ -54,3 +54,30 @@ def test_claim_next_publication_can_upload_ahead_of_publish_time(tmp_path, monke
     claimed = pq.claim_next_publication()
     assert claimed["id"] == item["id"]
     assert claimed["status"] == "publishing"
+
+
+def test_interrupted_uploaded_publication_recovers_without_duplicate(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    item = pq.enqueue_publication("recover-uploaded", "short", {}, "/tmp/a.mp4",
+                                  "2099-12-11T10:00:00Z")
+    claimed = pq.claim_next_publication()
+    assert claimed["already_uploaded"] is False
+    pq.mark_publication_uploaded(item["id"], "yt-987")
+    # Simulate a crash after the video ID was saved but before final status update.
+    assert pq.recover_interrupted_publications() == 0
+    recovered = pq.claim_next_publication()
+    assert recovered["already_uploaded"] is True
+    assert recovered["youtube_video_id"] == "yt-987"
+
+
+def test_publishing_state_recovers_after_crash(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    item = pq.enqueue_publication("recover-queued", "short", {}, "/tmp/a.mp4",
+                                  "2099-12-11T10:00:00Z")
+    pq.claim_next_publication()
+    assert pq.recover_interrupted_publications() == 1
+    recovered = pq.claim_next_publication()
+    assert recovered["id"] == item["id"]
+    assert recovered["already_uploaded"] is False
