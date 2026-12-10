@@ -1,4 +1,4 @@
-"""Scheduled YouTube uploader. It uploads ahead of time and lets YouTube publish."""
+"""Scheduled YouTube uploader with duplicate-safe recovery."""
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +11,7 @@ from app.config import settings
 from app.publish_queue import (
     initialize_publish_queue, claim_next_publication,
     complete_publication, fail_publication, mark_publication_uploaded,
+    recover_interrupted_publications,
 )
 from app.youtube import build_authorized_client, upload_video
 from app.storage import cleanup_after_verified_upload
@@ -26,25 +27,21 @@ def process_next_publication() -> bool:
     if item is None:
         return False
     try:
+        already_uploaded = bool(item.get("already_uploaded") and item.get("youtube_video_id"))
         publish_at = datetime.fromisoformat(item["publish_at"].replace("Z", "+00:00"))
-        if publish_at <= datetime.now(timezone.utc) + UPLOAD_SAFETY_BUFFER:
+        if not already_uploaded and publish_at <= datetime.now(timezone.utc) + UPLOAD_SAFETY_BUFFER:
             raise RuntimeError(
                 "Scheduled release is too close or already missed; refusing an immediate public upload."
             )
+
         video_path = Path(item["video_path"]).resolve()
         workspace = video_path.parent
         story_path = workspace / "story.json"
-        if not video_path.is_file() or not story_path.is_file():
-            raise RuntimeError("Ready video or retained story metadata is missing.")
-        story = json.loads(story_path.read_text(encoding="utf-8"))
-        title = str(story.get("title", "")).strip()
-        description = str(story.get("description", "")).strip()
-        tags = story.get("tags") or []
-        if not title or not description or not isinstance(tags, list):
-            raise RuntimeError("Story metadata is incomplete; refusing upload.")
         thumbnail = workspace / "thumbnail.jpg"
         warnings = []
-        if item.get("already_uploaded") and item.get("youtube_video_id"):
+
+        if already_uploaded:
+            # A previous run already received a YouTube ID. Never upload the file again.
             video_id = item["youtube_video_id"]
             if thumbnail.is_file():
                 try:
@@ -60,8 +57,18 @@ def process_next_publication() -> bool:
                 warnings.append(f"cleanup: {exc}")
             result = {"id": video_id}
         else:
+            if not video_path.is_file() or not story_path.is_file():
+                raise RuntimeError("Ready video or retained story metadata is missing.")
+            story = json.loads(story_path.read_text(encoding="utf-8"))
+            title = str(story.get("title", "")).strip()
+            description = str(story.get("description", "")).strip()
+            tags = story.get("tags") or []
+            if not title or not description or not isinstance(tags, list):
+                raise RuntimeError("Story metadata is incomplete; refusing upload.")
+
             def record_uploaded(video_id):
                 mark_publication_uploaded(item["id"], video_id)
+
             result = upload_video(
                 youtube, str(video_path), title, description, tags,
                 publish_at=item["publish_at"],
@@ -69,11 +76,14 @@ def process_next_publication() -> bool:
                 workspace=str(workspace), cleanup=True,
                 on_uploaded=record_uploaded,
             )
+
         for key in ("_recording_warning", "_thumbnail_error", "_cleanup_error"):
             if result.get(key):
                 warnings.append(f"{key[1:]}: {result[key]}")
-        complete_publication(item["id"], result["id"],
-                             warning="; ".join(warnings) if warnings else None)
+        complete_publication(
+            item["id"], result["id"],
+            warning="; ".join(warnings) if warnings else None,
+        )
         log.info("YouTube accepted scheduled video %s for %s", result["id"], item["publish_at"])
         return True
     except Exception as exc:
@@ -83,6 +93,9 @@ def process_next_publication() -> bool:
 
 async def run_publisher():
     initialize_publish_queue()
+    recovered = recover_interrupted_publications()
+    if recovered:
+        log.warning("Recovered %s interrupted publication(s)", recovered)
     while True:
         if not Path(settings.youtube_token_file).is_file():
             await asyncio.sleep(60)
