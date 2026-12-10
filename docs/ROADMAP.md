@@ -13,7 +13,7 @@
 - [x] Protected API endpoints for queue inspection and job creation
 - [x] Cloudflare Workers AI FLUX.1 schnell REST image-provider adapter
 - [x] Cloudflare image-provider unit tests authored
-- [ ] Run the full test suite and confirm CI result
+- [x] Add separate persistent YouTube publication queue with timezone-aware due-time claiming and retry state\n- [x] Add Telegram /publish queue inspection command\n- [x] Add YouTube scheduled-upload metadata and optional thumbnail upload\n- [x] Add opt-in temporary asset cleanup gated on confirmed YouTube video ID\n- [x] Fix pytest import path and add automated tests for cleanup, publication queue, and upload scheduling\n- [ ] Confirm latest full test suite passes
 - [ ] Connect queue worker to complete story/image/voice/render/QA pipeline
 - [ ] Implement actual scheduled uploader for ready jobs only
 - [ ] Telegram dashboard: queue progress, failures, upload receipts
