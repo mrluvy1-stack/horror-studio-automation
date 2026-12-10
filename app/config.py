@@ -8,6 +8,10 @@ class Settings(BaseSettings):
     telegram_allowed_user_id: str = ""
     admin_api_token: str = ""
     gemini_api_key: str = ""
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"
+    cloudflare_image_steps: int = 4
     youtube_client_secrets_file: str = "/secrets/youtube-client-secret.json"
     youtube_token_file: str = "/data/youtube-token.json"
     shorts_per_day_weekdays: int = 2
