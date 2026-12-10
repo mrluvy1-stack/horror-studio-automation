@@ -66,7 +66,7 @@ def test_cleanup_only_after_upload_and_thumbnail_success(monkeypatch):
         thumbnail_path="thumb.jpg", workspace="/tmp/job", cleanup=True,
     )
     assert cleaned == [("/tmp/job", "abc123")]
-    assert client._thumbs.request[0]["kwargs"]["videoId"] == "abc123"
+    assert client._thumbs.request[0]["videoId"] == "abc123"
 
 
 def test_missing_video_id_never_cleans(monkeypatch):
