@@ -59,13 +59,13 @@ def test_cleanup_only_after_upload_and_thumbnail_success(monkeypatch):
     monkeypatch.setattr(yt, "MediaFileUpload", lambda *a, **k: "media")
     cleaned = []
     monkeypatch.setattr(yt, "cleanup_after_verified_upload",
-                        lambda workspace, result: cleaned.append((workspace, result["id"])))
+                        lambda workspace, result, keep=(): cleaned.append((workspace, result["id"], tuple(keep))))
     client = FakeYouTube({"id": "abc123"})
     yt.upload_video(
         client, "render.mp4", "Title", "Description", [],
         thumbnail_path="thumb.jpg", workspace="/tmp/job", cleanup=True,
     )
-    assert cleaned == [("/tmp/job", "abc123")]
+    assert cleaned == [("/tmp/job", "abc123", ("story.json",))]
     assert client._thumbs.request[0]["videoId"] == "abc123"
 
 
