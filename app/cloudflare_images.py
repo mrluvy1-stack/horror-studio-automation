@@ -27,13 +27,13 @@ class CloudflareFluxImageProvider:
         account_id: str | None = None,
         api_token: str | None = None,
         model: str | None = None,
-        steps: int = 4,
+        steps: int | None = None,
         timeout: int = 180,
     ):
         self.account_id = account_id or settings.cloudflare_account_id
         self.api_token = api_token or settings.cloudflare_api_token
         self.model = model or settings.cloudflare_image_model
-        self.steps = steps
+        self.steps = settings.cloudflare_image_steps if steps is None else steps
         self.timeout = timeout
 
     def is_configured(self) -> bool:
@@ -57,7 +57,8 @@ class CloudflareFluxImageProvider:
             "https://api.cloudflare.com/client/v4/accounts/"
             f"{self.account_id}/ai/run/{self.model}"
         )
-        body = json.dumps({"prompt": prompt, "steps": self.steps}).encode("utf-8")
+        # Workers AI's documented image input field is num_steps (not steps).
+        body = json.dumps({"prompt": prompt, "num_steps": self.steps}).encode("utf-8")
         request = Request(
             url,
             data=body,
@@ -92,11 +93,9 @@ class CloudflareFluxImageProvider:
     def _decode_image_response(payload: bytes) -> bytes:
         if not payload:
             raise CloudflareImageError("Cloudflare returned an empty image response.")
-        # Workers AI REST responses normally wrap the model result in {result:{image:...}}.
         try:
             data = json.loads(payload.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            # Permit raw image responses if Cloudflare changes the response transport.
             if payload.startswith(b"\xff\xd8\xff") or payload.startswith(b"\x89PNG\r\n\x1a\n"):
                 return payload
             raise CloudflareImageError("Cloudflare returned an unrecognized response.")
