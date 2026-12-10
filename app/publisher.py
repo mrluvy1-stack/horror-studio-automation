@@ -1,0 +1,74 @@
+"""Scheduled YouTube uploader. It uploads ahead of time and lets YouTube publish."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from app.config import settings
+from app.publish_queue import (
+    initialize_publish_queue, claim_next_publication,
+    complete_publication, fail_publication,
+)
+from app.youtube import build_authorized_client, upload_video
+
+log = logging.getLogger("horror.publisher")
+UPLOAD_SAFETY_BUFFER = timedelta(minutes=15)
+
+
+def process_next_publication() -> bool:
+    # Authorize before claiming so missing credentials never consume queue attempts.
+    youtube = build_authorized_client(settings.youtube_token_file)
+    item = claim_next_publication()
+    if item is None:
+        return False
+    try:
+        publish_at = datetime.fromisoformat(item["publish_at"].replace("Z", "+00:00"))
+        if publish_at <= datetime.now(timezone.utc) + UPLOAD_SAFETY_BUFFER:
+            raise RuntimeError(
+                "Scheduled release is too close or already missed; refusing an immediate public upload."
+            )
+        video_path = Path(item["video_path"]).resolve()
+        workspace = video_path.parent
+        story_path = workspace / "story.json"
+        if not video_path.is_file() or not story_path.is_file():
+            raise RuntimeError("Ready video or retained story metadata is missing.")
+        story = json.loads(story_path.read_text(encoding="utf-8"))
+        title = str(story.get("title", "")).strip()
+        description = str(story.get("description", "")).strip()
+        tags = story.get("tags") or []
+        if not title or not description or not isinstance(tags, list):
+            raise RuntimeError("Story metadata is incomplete; refusing upload.")
+        result = upload_video(
+            youtube, str(video_path), title, description, tags,
+            publish_at=item["publish_at"], workspace=str(workspace), cleanup=True,
+        )
+        complete_publication(item["id"], result["id"])
+        log.info("YouTube accepted scheduled video %s for %s", result["id"], item["publish_at"])
+        return True
+    except Exception as exc:
+        fail_publication(item["id"], str(exc))
+        raise
+
+
+async def run_publisher():
+    initialize_publish_queue()
+    while True:
+        if not Path(settings.youtube_token_file).is_file():
+            await asyncio.sleep(60)
+            continue
+        try:
+            worked = await asyncio.to_thread(process_next_publication)
+        except Exception:
+            log.exception("Scheduled YouTube upload failed")
+            await asyncio.sleep(30)
+            continue
+        if not worked:
+            await asyncio.sleep(15)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(run_publisher())
