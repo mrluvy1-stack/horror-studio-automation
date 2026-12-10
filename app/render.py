@@ -72,7 +72,7 @@ def render_storyboard(scenes: list[dict], output: Path, aspect: str = "vertical"
             _run(["ffmpeg", "-y", "-loop", "1", "-i", scene["image"], "-i", scene["audio"],
                   "-t", seconds, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
                   "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
-                  "-shortest", "-movflags", "+faststart", clip])
+                  "-af", "apad", "-movflags", "+faststart", clip])
             clips.append(clip)
 
         concat = tempdir / "concat.txt"
