@@ -1,86 +1,56 @@
+from datetime import datetime, timedelta, timezone
 import pytest
-from app import publish_queue as pq
+from app import queue
 
 
-def test_publication_queue_separate_from_production(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    item = pq.enqueue_publication("job-1", "short", {"title":"Night Visitor"},
-                                  "/tmp/night.mp4", "2026-12-11T20:00:00Z")
-    assert item["status"] == "queued"
-    assert pq.list_publications()[0]["production_job_id"] == "job-1"
+def test_claim_and_complete_job(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue, "DB_PATH", str(tmp_path / "queue.db"))
+    queue.initialize()
+    job = queue.enqueue("short", {"title": "The Visitor"})
+    claimed = queue.claim_next()
+    assert claimed["id"] == job["id"]
+    assert claimed["status"] == "processing"
+    queue.complete(job["id"], "/tmp/final.mp4")
+    finished = queue.get_job(job["id"])
+    assert finished["status"] == "ready"
+    assert finished["output_path"] == "/tmp/final.mp4"
 
 
-def test_publication_requires_timezone(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    with pytest.raises(ValueError, match="timezone"):
-        pq.enqueue_publication("job-2", "short", {}, "/tmp/a.mp4", "2026-12-11T10:00:00")
+def test_job_retries_until_max_attempts(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue, "DB_PATH", str(tmp_path / "queue.db"))
+    queue.initialize()
+    job = queue.enqueue("short", {})
+    for expected in ("queued", "queued", "failed"):
+        queue.claim_next()
+        assert queue.fail(job["id"], "render failed") == expected
+    assert queue.get_job(job["id"])["attempts"] == 3
 
 
-def test_duplicate_production_job_returns_existing_publication(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    args = ("job-3", "short", {}, "/tmp/a.mp4", "2026-12-11T10:00:00Z")
-    first = pq.enqueue_publication(*args)
-    second = pq.enqueue_publication(*args)
-    assert first["id"] == second["id"]
-    assert len(pq.list_publications()) == 1
+def test_recover_interrupted_job_without_consuming_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue, "DB_PATH", str(tmp_path / "queue.db"))
+    queue.initialize()
+    job = queue.enqueue("short", {})
+    queue.claim_next()
+    assert queue.recover_interrupted() == 1
+    recovered = queue.get_job(job["id"])
+    assert recovered["status"] == "queued"
+    assert recovered["attempts"] == 0
 
 
-def test_claim_due_publication_skips_future_jobs(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    pq.enqueue_publication("future", "short", {}, "/tmp/a.mp4", "2099-12-11T10:00:00Z")
-    assert pq.claim_due_publication() is None
+def test_defer_pauses_job_without_consuming_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue, "DB_PATH", str(tmp_path / "queue.db"))
+    queue.initialize()
+    job = queue.enqueue("short", {})
+    queue.claim_next()
+    retry_at = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    queue.defer(job["id"], "daily image budget reached", retry_at)
+    deferred = queue.get_job(job["id"])
+    assert deferred["status"] == "queued"
+    assert deferred["attempts"] == 0
+    assert deferred["scheduled_at"] == retry_at
+    assert deferred["error"] == "daily image budget reached"
+    assert queue.claim_next() is None
 
-
-def test_publication_success_records_youtube_id(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    item = pq.enqueue_publication("job-4", "longform", {}, "/tmp/a.mp4",
-                                  "2020-01-01T10:00:00Z")
-    claimed = pq.claim_due_publication()
-    assert claimed["id"] == item["id"]
-    pq.complete_publication(item["id"], "yt123")
-    assert pq.list_publications()[0]["youtube_video_id"] == "yt123"
-    assert pq.list_publications()[0]["status"] == "scheduled"
-
-def test_claim_next_publication_can_upload_ahead_of_publish_time(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    item = pq.enqueue_publication("ahead", "short", {}, "/tmp/a.mp4",
-                                  "2099-12-11T10:00:00Z")
-    claimed = pq.claim_next_publication()
-    assert claimed["id"] == item["id"]
-    assert claimed["status"] == "publishing"
-
-
-def test_interrupted_uploaded_publication_recovers_without_duplicate(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    item = pq.enqueue_publication("recover-uploaded", "short", {}, "/tmp/a.mp4",
-                                  "2099-12-11T10:00:00Z")
-    claimed = pq.claim_next_publication()
-    assert claimed["already_uploaded"] is False
-    pq.mark_publication_uploaded(item["id"], "yt-987")
-    # Simulate a crash after the video ID was saved but before final status update.
-    assert pq.recover_interrupted_publications() == 0
-    recovered = pq.claim_next_publication()
-    assert recovered["already_uploaded"] is True
-    assert recovered["youtube_video_id"] == "yt-987"
-
-
-def test_publishing_state_recovers_after_crash(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
-    pq.initialize_publish_queue()
-    item = pq.enqueue_publication("recover-queued", "short", {}, "/tmp/a.mp4",
-                                  "2099-12-11T10:00:00Z")
-    pq.claim_next_publication()
-    assert pq.recover_interrupted_publications() == 1
-    recovered = pq.claim_next_publication()
-    assert recovered["id"] == item["id"]
-    assert recovered["already_uploaded"] is False
 
 def test_fail_returns_terminal_status(tmp_path, monkeypatch):
     monkeypatch.setattr(queue, "DB_PATH", str(tmp_path / "queue.db"))
