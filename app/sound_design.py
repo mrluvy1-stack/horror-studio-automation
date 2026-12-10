@@ -1,0 +1,43 @@
+"""Generate an original procedural horror ambience bed with FFmpeg.
+
+No third-party music or copyrighted recordings are used.
+"""
+from pathlib import Path
+import subprocess
+
+
+class SoundDesignError(RuntimeError):
+    pass
+
+
+def generate_horror_ambience(duration_seconds: float, destination: str | Path) -> str:
+    duration = float(duration_seconds)
+    if not 30 <= duration <= 720:
+        raise ValueError("Ambience duration must be between 30 and 720 seconds.")
+    output = Path(destination)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fade_start = max(0, duration - 4)
+    filter_graph = (
+        "[0:a]lowpass=f=90,volume=0.42[a0];"
+        "[1:a]lowpass=f=160,volume=0.18[a1];"
+        "[2:a]lowpass=f=650,volume=0.07[a2];"
+        "[a0][a1][a2]amix=inputs=3:duration=longest:normalize=0,"
+        "afade=t=in:st=0:d=3,"
+        f"afade=t=out:st={fade_start}:d=4,"
+        "alimiter=limit=0.75[out]"
+    )
+    command = [
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", f"sine=frequency=43:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=57:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.025:duration={duration}",
+        "-filter_complex", filter_graph, "-map", "[out]", "-t", str(duration),
+        "-c:a", "pcm_s16le", "-ar", "44100", str(output),
+    ]
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=180)
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise SoundDesignError(f"Could not generate original horror ambience: {exc}") from exc
+    if not output.is_file() or output.stat().st_size == 0:
+        raise SoundDesignError("FFmpeg did not create the horror ambience track.")
+    return str(output)
