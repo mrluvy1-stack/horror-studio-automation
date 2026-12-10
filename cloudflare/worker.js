@@ -197,10 +197,10 @@ async function handleTelegram(request, env) {
     await telegramSend(env, chatId, await scheduleSummary(env));
   } else if (command === "/queue") {
     const rows = await env.DB.prepare(
-      "SELECT id,kind,status,publish_at,error FROM jobs WHERE status NOT IN ('scheduled') ORDER BY created_at DESC LIMIT 10"
+      "SELECT id,kind,status,publish_at,error,story_json FROM jobs WHERE status NOT IN ('scheduled') ORDER BY created_at DESC LIMIT 10"
     ).all();
     const lines = (rows.results || []).map(x =>
-      `${x.kind} | ${x.status} | ${x.id.slice(0,8)} | ${x.publish_at}${x.error ? "\n" + x.error.slice(0,140) : ""}`);
+      `${x.kind} | ${x.status} | ${x.id.slice(0,8)} | ${x.story_json ? (JSON.parse(x.story_json).title || "") : ""} | ${x.publish_at}${x.error ? "\n" + x.error.slice(0,140) : ""}`);
     await telegramSend(env, chatId, lines.join("\n\n") || "Production queue is empty.");
   } else if (command === "/publish") {
     const rows = await env.DB.prepare(
@@ -355,8 +355,8 @@ async function completeJob(request, env, jobId) {
     await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
       `Horror Studio video scheduled: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "as scheduled"}${body.warning ? "\nNote: " + body.warning.slice(0,700) : ""}`);
   } else {
-    await env.DB.prepare("UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=?")
-      .bind(String(body.error || "Production failed").slice(0,2000), stamp, jobId).run();
+    await env.DB.prepare("UPDATE jobs SET status='failed',error=?,story_json=?,updated_at=? WHERE id=?")
+      .bind(String(body.error || "Production failed").slice(0,2000), body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
     await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
       `Horror Studio production failed for job ${String(jobId).slice(0,8)}.\n${String(body.error || "Unknown error").slice(0,1000)}`);
   }
