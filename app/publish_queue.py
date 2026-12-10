@@ -112,7 +112,7 @@ def complete_publication(publication_id: str, youtube_video_id: str, warning: st
     with _connect() as db:
         db.execute("""UPDATE publications SET status='scheduled',
             youtube_video_id=?,error=?,updated_at=?
-            WHERE id=? AND status='publishing'""",
+            WHERE id=? AND status IN ('publishing','uploaded')""",
             (youtube_video_id, warning, datetime.now(timezone.utc).isoformat(), publication_id))
 
 
