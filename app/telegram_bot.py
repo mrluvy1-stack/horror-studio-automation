@@ -8,6 +8,7 @@ from app.config import settings
 from app.scheduler import build_weekly_plan
 from app.queue import initialize, list_jobs
 from app.publish_queue import initialize_publish_queue, list_publications
+from app.usage import image_usage_snapshot
 
 dp = Dispatcher()
 
@@ -33,6 +34,7 @@ async def status_cmd(message: Message):
     gemini = "ready" if settings.gemini_api_key else "missing GEMINI_API_KEY"
     images = "ready" if settings.cloudflare_account_id and settings.cloudflare_api_token else "missing Cloudflare AI credentials"
     youtube = "OAuth not connected" if not __import__("pathlib").Path(settings.youtube_token_file).is_file() else "OAuth token file found"
+    usage = image_usage_snapshot(settings.cloudflare_daily_image_limit)
     await message.answer(
         "Horror Studio service status\n"
         "Telegram: online\n"
@@ -69,6 +71,18 @@ async def auth_cmd(message: Message):
         )
     except Exception:
         await message.answer("Could not start YouTube authorization. Check the API service and OAuth settings.")
+
+
+@dp.message(Command("usage"))
+async def usage_cmd(message: Message):
+    if not authorized(message):
+        return
+    usage = image_usage_snapshot(settings.cloudflare_daily_image_limit)
+    await message.answer(
+        f"Cloudflare image usage today (UTC): {usage['used']}/{usage['limit']}\n"
+        f"Remaining internal budget: {usage['remaining']} images.\n"
+        "The worker pauses image generation at the cap; it never upgrades billing automatically."
+    )
 
 
 @dp.message(Command("schedule"))
