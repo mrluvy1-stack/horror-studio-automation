@@ -44,12 +44,14 @@ def enqueue_publication(production_job_id: str, kind: str, payload: dict,
         "status": "queued", "attempts": 0, "created_at": now,
     }
     with _connect() as db:
-        db.execute("""INSERT INTO publications
+        db.execute("""INSERT OR IGNORE INTO publications
             (id,production_job_id,kind,payload,video_path,publish_at,status,created_at,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?)""",
             (item["id"], production_job_id, kind, json.dumps(payload), video_path,
              item["publish_at"], "queued", now, now))
-    return item
+        row = db.execute("SELECT * FROM publications WHERE production_job_id=?",
+                         (production_job_id,)).fetchone()
+        return _decode(row)
 
 
 def _decode(row):
