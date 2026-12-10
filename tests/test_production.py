@@ -1,0 +1,64 @@
+import json
+from pathlib import Path
+import pytest
+from app.production import ProductionPipeline, ProductionError
+
+
+class FakeStory:
+    def generate_script(self, prompt, kind="short"):
+        return {
+            "title": "The Whisper",
+            "description": "A horror tale.",
+            "tags": ["horror"],
+            "scenes": [
+                {"narration": f"Whisper {i}", "image_prompt": f"Scene {i}, cinematic horror", "duration": 2}
+                for i in range(10 if kind == "short" else 40)
+            ],
+        }
+
+
+class FakeImage:
+    def generate_scene(self, prompt, destination):
+        Path(destination).write_bytes(b"fake-image")
+
+
+class FakeVoice:
+    def synthesize(self, text, destination, voice="narrator"):
+        Path(destination).write_bytes(b"fake-audio")
+
+
+def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
+    def fake_probe(path):
+        return {"format": {"duration": 2.5}}
+    calls = {}
+    def fake_render(scenes, output, aspect="vertical", music=None, subtitles=None):
+        calls["scenes"] = scenes
+        calls["aspect"] = aspect
+        calls["subtitles"] = Path(subtitles).read_text()
+        Path(output).write_bytes(b"rendered-video")
+        return {"duration": 25, "width": 1080, "height": 1920}
+    monkeypatch.setattr("app.production.probe_media", fake_probe)
+    pipeline = ProductionPipeline(FakeStory(), FakeImage(), FakeVoice(), renderer=fake_render)
+    output = pipeline.produce({"kind": "short", "payload": {"prompt": "haunted school"}}, tmp_path)
+    assert Path(output).read_bytes() == b"rendered-video"
+    assert len(calls["scenes"]) == 10
+    assert calls["aspect"] == "vertical"
+    assert calls["scenes"][0]["duration"] == 2.65
+    assert "Whisper 0" in calls["subtitles"]
+    assert json.loads((tmp_path / "story.json").read_text())["title"] == "The Whisper"
+
+
+def test_pipeline_rejects_missing_voice_assets(tmp_path, monkeypatch):
+    class BrokenVoice:
+        def synthesize(self, *args, **kwargs):
+            return None
+    monkeypatch.setattr("app.production.probe_media", lambda p: {"format": {"duration": 2}})
+    pipeline = ProductionPipeline(FakeStory(), FakeImage(), BrokenVoice(), renderer=lambda *a, **k: None)
+    with pytest.raises(ProductionError, match="audio"):
+        pipeline.produce({"kind": "short", "payload": {}}, tmp_path)
+
+
+def test_srt_timestamps_and_arrow_sanitization():
+    value = ProductionPipeline._make_srt([(0, 3.25, "Wait --> there")])
+    assert "00:00:00,000 --> 00:00:03,250" in value
+    assert "Wait → there" in value
