@@ -18,3 +18,14 @@ def test_failed_job_retries_then_stops(tmp_path, monkeypatch):
         queue.claim_next()
         queue.fail(job["id"],"test failure")
     assert queue.get_job(job["id"])["status"] == "failed"
+
+
+def test_recover_interrupted_jobs(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue, "DB_PATH", str(tmp_path / "queue.db"))
+    queue.initialize()
+    job = queue.enqueue("longform", {"topic": "the silent village"})
+    claimed = queue.claim_next()
+    assert claimed["status"] == "processing"
+    assert queue.recover_interrupted() == 1
+    recovered = queue.get_job(job["id"])
+    assert recovered["status"] == "queued"
