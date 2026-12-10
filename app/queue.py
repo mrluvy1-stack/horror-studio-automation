@@ -135,7 +135,7 @@ def defer(job_id: str, error: str, retry_at: str):
 def recover_interrupted() -> int:
     with _connect() as db:
         cursor = db.execute(
-            "UPDATE jobs SET status='queued',updated_at=? WHERE status='processing'",
+            "UPDATE jobs SET status='queued',attempts=MAX(0,attempts-1),updated_at=? WHERE status='processing'",
             (datetime.now(timezone.utc).isoformat(),),
         )
         return cursor.rowcount
