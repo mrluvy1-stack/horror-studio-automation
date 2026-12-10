@@ -143,7 +143,7 @@ async function dispatchNextJob(env) {
   }
 }
 async function expireStuckJobs(env) {
-  const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
   const stuck = await env.DB.prepare(
     "SELECT id FROM jobs WHERE status='processing' AND started_at<?"
   ).bind(cutoff).all();
