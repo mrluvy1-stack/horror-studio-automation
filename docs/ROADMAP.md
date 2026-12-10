@@ -3,7 +3,9 @@
 - [x] Initial repository scaffold and Docker entry point
 - [x] Health endpoint and weekly schedule preview
 - [x] Telegram command skeleton with owner allowlist
-- [x] FFmpeg still-image/narration assembly primitive
+- [x] FFmpeg multi-scene image-motion assembly with optional music/subtitles and media QA
+- [x] Recover interrupted jobs when the worker restarts
+- [x] Renderer and queue-recovery validation tests
 - [x] YouTube OAuth/upload adapter skeleton
 - [x] Separate API and Telegram containers in Compose
 - [x] Persistent SQLite job queue with atomic claiming and retries
