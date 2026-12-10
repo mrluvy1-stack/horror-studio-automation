@@ -12,7 +12,6 @@ def test_process_next_publication_uploads_and_marks_scheduled(monkeypatch, tmp_p
         "tags": ["horror"],
     }))
     (tmp_path / "thumbnail.jpg").write_bytes(b"thumbnail")
-    (tmp_path / "thumbnail.jpg").write_bytes(b"thumbnail")
     item = {
         "id": "pub-1", "video_path": str(video),
         "publish_at": "2099-12-11T10:00:00+00:00",
@@ -33,7 +32,6 @@ def test_process_next_publication_uploads_and_marks_scheduled(monkeypatch, tmp_p
     assert captured["args"][0] == "youtube-client"
     assert captured["args"][2:5] == ("The Door Beneath", "A horror story.", ["horror"])
     assert captured["kwargs"]["cleanup"] is True
-    assert captured["kwargs"]["thumbnail_path"] == str(tmp_path / "thumbnail.jpg")
     assert captured["kwargs"]["thumbnail_path"] == str(tmp_path / "thumbnail.jpg")
     assert completed == [("pub-1", "yt-video-1")]
 
