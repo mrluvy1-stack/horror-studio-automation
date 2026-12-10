@@ -42,7 +42,7 @@ Required Worker secrets:
 
 ## Telegram webhook
 
-After the Worker is deployed, call `POST https://YOUR-WORKER-URL/internal/telegram/set-webhook` with header `Authorization: Bearer WORKER_ACTION_SECRET`. The Worker registers its own webhook URL and secret token with Telegram. Only the configured Telegram user ID can issue commands.
+After the Worker is deployed, call `POST https://YOUR-WORKER-URL/internal/telegram/set-webhook` with header `Authorization: Bearer WORKER_ACTION_SECRET`. The Worker registers its own webhook URL and secret token with Telegram. Only the configured Telegram user ID can issue commands. The `/queue` command shows the current production percentage and the latest scene/render stage.
 
 ## Google OAuth
 
