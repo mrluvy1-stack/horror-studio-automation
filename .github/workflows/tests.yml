@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Cloudflare Worker JavaScript
+        run: node --input-type=module --check < cloudflare/worker.js
       - name: Validate Docker Compose configuration
         run: |
           cp .env.example .env
@@ -22,4 +24,4 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             python:3.12-slim-bookworm \
-            bash -lc "apt-get update && apt-get install -y ffmpeg fonts-dejavu-core && pip install -r requirements.txt && python -m piper_tts --help && python -m piper_tts.download_voices --help && python -c \"from pathlib import Path; from app.piper_voice import PiperVoiceProvider; p=PiperVoiceProvider(data_dir='/tmp/piper-voices'); p.synthesize('Horror Studio audio smoke test.', '/tmp/piper-smoke.wav'); assert Path('/tmp/piper-smoke.wav').stat().st_size > 1000\" && pytest -q"
+            bash -lc "apt-get update && apt-get install -y ffmpeg fonts-dejavu-core sqlite3 && sqlite3 /tmp/horror-schema.db < cloudflare/schema.sql && pip install -r requirements.txt && python -m piper_tts --help && python -m piper_tts.download_voices --help && python -c \"from pathlib import Path; from app.piper_voice import PiperVoiceProvider; p=PiperVoiceProvider(data_dir='/tmp/piper-voices'); p.synthesize('Horror Studio audio smoke test.', '/tmp/piper-smoke.wav'); assert Path('/tmp/piper-smoke.wav').stat().st_size > 1000\" && pytest -q"
