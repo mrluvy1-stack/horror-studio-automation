@@ -46,3 +46,21 @@ def test_subtitle_only_render_preserves_audio_mapping(tmp_path, monkeypatch):
     final_command = commands[-1]
     assert "0:a?" in final_command
     assert "[vout]" in final_command
+
+def test_scene_render_pads_short_audio_instead_of_truncating_video(tmp_path, monkeypatch):
+    import app.render as renderer
+    image = tmp_path / "scene.jpg"
+    audio = tmp_path / "voice.wav"
+    image.write_bytes(b"image")
+    audio.write_bytes(b"audio")
+    commands = []
+    monkeypatch.setattr(renderer, "_run", lambda args: commands.append([str(x) for x in args]))
+    monkeypatch.setattr(renderer, "validate_render", lambda *args, **kwargs: {"ok": True})
+    renderer.render_storyboard(
+        [{"image": str(image), "audio": str(audio), "duration": 6}],
+        tmp_path / "out.mp4",
+    )
+    scene_command = next(cmd for cmd in commands if any("scene-0000.mp4" in arg for arg in cmd))
+    assert "-af" in scene_command
+    assert "apad" in scene_command
+    assert "-shortest" not in scene_command
