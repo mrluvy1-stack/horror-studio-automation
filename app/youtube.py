@@ -1,10 +1,16 @@
-"""YouTube upload adapter. Requires owner OAuth consent and private token storage."""
+"""YouTube upload adapter with optional scheduling, thumbnail, and safe cleanup.
+
+OAuth must be completed by the channel owner. Never commit OAuth credentials.
+"""
 from pathlib import Path
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
+from app.storage import cleanup_after_verified_upload
+
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+
 
 def authorize(client_secrets: str, token_file: str):
     token = Path(token_file)
@@ -17,10 +23,70 @@ def authorize(client_secrets: str, token_file: str):
         creds = flow.run_console()
         token.parent.mkdir(parents=True, exist_ok=True)
         token.write_text(creds.to_json())
+        token.chmod(0o600)
     return build("youtube", "v3", credentials=creds)
 
-def upload_video(youtube, video_path: str, title: str, description: str, tags: list[str], privacy: str = "private"):
-    body = {"snippet":{"title":title,"description":description,"tags":tags,"categoryId":"24"},
-            "status":{"privacyStatus":privacy,"selfDeclaredMadeForKids":False}}
+
+def upload_video(
+    youtube,
+    video_path: str,
+    title: str,
+    description: str,
+    tags: list[str],
+    privacy: str = "private",
+    *,
+    publish_at: str | None = None,
+    thumbnail_path: str | None = None,
+    workspace: str | None = None,
+    cleanup: bool = False,
+):
+    """Upload a finished video and optionally clean its workspace after success.
+
+    Scheduled publication uses YouTube's required private + publishAt combination.
+    Cleanup is opt-in and happens only after upload and optional thumbnail setting
+    have both succeeded. The caller should retain the workspace on any exception.
+    """
+    if publish_at:
+        if privacy != "private":
+            raise ValueError("Scheduled YouTube uploads must initially be private.")
+        status = {
+            "privacyStatus": "private",
+            "publishAt": publish_at,
+            "selfDeclaredMadeForKids": False,
+        }
+    else:
+        status = {
+            "privacyStatus": privacy,
+            "selfDeclaredMadeForKids": False,
+        }
+
+    body = {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "tags": tags,
+            "categoryId": "24",
+        },
+        "status": status,
+    }
     media = MediaFileUpload(video_path, chunksize=-1, resumable=True)
-    return youtube.videos().insert(part="snippet,status", body=body, media_body=media).execute()
+    result = youtube.videos().insert(
+        part="snippet,status", body=body, media_body=media
+    ).execute()
+
+    video_id = result.get("id") if isinstance(result, dict) else None
+    if not video_id:
+        raise RuntimeError("YouTube did not return a video ID; keeping production files.")
+
+    if thumbnail_path:
+        youtube.thumbnails().set(
+            videoId=video_id,
+            media_body=MediaFileUpload(thumbnail_path),
+        ).execute()
+
+    if cleanup:
+        if not workspace:
+            raise ValueError("workspace is required when cleanup=True.")
+        cleanup_after_verified_upload(workspace, result)
+
+    return result
