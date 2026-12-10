@@ -126,6 +126,7 @@ def fail_publication(publication_id: str, error: str):
         db.execute("UPDATE publications SET status=?,error=?,updated_at=? WHERE id=?",
                    (status, str(error)[:2000], datetime.now(timezone.utc).isoformat(),
                     publication_id))
+        return status
 
 
 def list_publications(limit: int = 30):
