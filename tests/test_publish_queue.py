@@ -81,3 +81,13 @@ def test_publishing_state_recovers_after_crash(tmp_path, monkeypatch):
     recovered = pq.claim_next_publication()
     assert recovered["id"] == item["id"]
     assert recovered["already_uploaded"] is False
+
+
+def test_fail_publication_returns_terminal_status(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    item = pq.enqueue_publication("fail-1", "short", {}, "/tmp/a.mp4",
+                                  "2099-12-11T10:00:00Z")
+    for expected in ("queued", "queued", "failed"):
+        pq.claim_next_publication()
+        assert pq.fail_publication(item["id"], "upload error") == expected
