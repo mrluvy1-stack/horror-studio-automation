@@ -64,3 +64,19 @@ def test_scene_render_pads_short_audio_instead_of_truncating_video(tmp_path, mon
     assert "-af" in scene_command
     assert "apad" in scene_command
     assert "-shortest" not in scene_command
+
+
+def test_render_thumbnail_uses_title_file_and_landscape_dimensions(monkeypatch, tmp_path):
+    import app.render as renderer
+    image = tmp_path / "scene.jpg"
+    image.write_bytes(b"image")
+    captured = {}
+    def fake_run(command):
+        captured["command"] = [str(x) for x in command]
+        Path(command[-1]).write_bytes(b"thumbnail")
+    monkeypatch.setattr(renderer, "_run", fake_run)
+    output = tmp_path / "thumbnail.jpg"
+    assert renderer.render_thumbnail(image, "The Door Beneath", output) == str(output)
+    assert output.read_bytes() == b"thumbnail"
+    assert "1280:720" in " ".join(captured["command"])
+    assert (tmp_path / "thumbnail.title.txt").read_text() == "The Door Beneath"
