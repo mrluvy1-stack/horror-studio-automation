@@ -1,17 +1,26 @@
-"""Worker loop. Jobs are recovered safely after an interrupted process."""
+"""Worker executes the real storyboard pipeline and never publishes placeholders."""
 import asyncio
 import logging
+from pathlib import Path
 
+from app.config import settings
 from app.queue import initialize, claim_next, complete, fail, recover_interrupted
+from app.story import GeminiStoryProvider
+from app.cloudflare_images import CloudflareFluxImageProvider
+from app.piper_voice import PiperVoiceProvider
+from app.production import ProductionPipeline
 
 log = logging.getLogger("horror.worker")
 
 
 async def process_job(job: dict):
-    # Keep this fail-closed until story, image and voice providers are configured.
-    raise RuntimeError(
-        "Generation providers and end-to-end QA are not configured; refusing to create or publish a placeholder."
+    workspace = Path("/data/jobs") / str(job["id"])
+    pipeline = ProductionPipeline(
+        story_provider=GeminiStoryProvider(),
+        image_provider=CloudflareFluxImageProvider(),
+        voice_provider=PiperVoiceProvider(),
     )
+    return await asyncio.to_thread(pipeline.produce, job, workspace)
 
 
 async def run_worker():
@@ -27,6 +36,7 @@ async def run_worker():
         try:
             path = await process_job(job)
             complete(job["id"], path)
+            log.info("Production job %s is ready at %s", job["id"], path)
         except Exception as exc:
             log.exception("Job %s failed", job["id"])
             fail(job["id"], str(exc))
