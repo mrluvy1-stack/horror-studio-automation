@@ -41,7 +41,7 @@ class ProductionPipeline:
         elapsed = 0.0
         for index, scene in enumerate(story["scenes"], start=1):
             image_path = workspace / f"scene-{index:03d}.jpg"
-            audio_path = workspace / f"scene-{index:03d}.mp3"
+            audio_path = workspace / f"scene-{index:03d}.wav"
             self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
             self.voice_provider.synthesize(scene["narration"], str(audio_path), voice="narrator")
             if not image_path.is_file() or image_path.stat().st_size == 0:
@@ -60,6 +60,11 @@ class ProductionPipeline:
             })
             subtitle_entries.append((elapsed, elapsed + duration, scene["narration"]))
             elapsed += duration
+
+        if kind == "short" and elapsed > 60:
+            raise ProductionError("Narration makes this Short exceed 60 seconds.")
+        if kind == "longform" and elapsed > 720:
+            raise ProductionError("Narration makes this long-form video exceed 12 minutes.")
 
         subtitle_path = workspace / "captions.srt"
         subtitle_path.write_text(
