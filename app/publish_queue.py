@@ -62,6 +62,7 @@ def _decode(row):
 
 def claim_next_publication():
     """Claim the next ready-to-upload video, even when its YouTube publish time is later."""
+    now = datetime.now(timezone.utc).isoformat()
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT * FROM publications
