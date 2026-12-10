@@ -302,7 +302,9 @@ async function currentUsage(env) {
 async function reserveUsage(request, env) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
-  const limit = Math.max(1, Math.min(200, Number(body.limit || env.DAILY_IMAGE_LIMIT || 80)));
+  const configuredLimit = Math.max(1, Math.min(200, Number(env.DAILY_IMAGE_LIMIT || 80)));
+  const requestedLimit = Math.max(1, Math.min(200, Number(body.limit || configuredLimit)));
+  const limit = Math.min(configuredLimit, requestedLimit);
   const day = new Date().toISOString().slice(0,10);
   const stamp = new Date().toISOString();
   const row = await env.DB.prepare(`INSERT INTO image_usage(utc_day,images,updated_at)
