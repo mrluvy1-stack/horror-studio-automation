@@ -32,6 +32,17 @@ def test_longform_requires_40_to_60_scenes():
         validate_storyboard(sample(15), "longform")
 
 
+def test_longform_runtime_must_be_8_to_12_minutes():
+    data = sample(50)
+    for scene in data["scenes"]:
+        scene["duration"] = 10
+    result = validate_storyboard(data, "longform")
+    assert sum(scene["duration"] for scene in result["scenes"]) == 500
+    data["scenes"][0]["duration"] = 2
+    with pytest.raises(StoryGenerationError, match="480 to 720"):
+        validate_storyboard(data, "longform")
+
+
 def test_rejects_empty_narration_and_invalid_duration():
     data = sample()
     data["scenes"][0]["narration"] = " "
