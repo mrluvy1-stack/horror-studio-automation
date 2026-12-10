@@ -1,0 +1,153 @@
+"""Gemini story generation and strict Horror Studio storyboard validation."""
+from __future__ import annotations
+
+import json
+import re
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+from app.config import settings
+
+
+class StoryGenerationError(RuntimeError):
+    pass
+
+
+def validate_storyboard(data: dict, kind: str) -> dict:
+    if kind not in {"short", "longform"}:
+        raise ValueError("kind must be short or longform")
+    if not isinstance(data, dict):
+        raise StoryGenerationError("Story response must be a JSON object.")
+    for field, limit in (("title", 100), ("description", 5000)):
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip() or len(value) > limit:
+            raise StoryGenerationError(f"Story field '{field}' is missing or invalid.")
+        data[field] = value.strip()
+    tags = data.get("tags")
+    if not isinstance(tags, list) or not all(isinstance(x, str) and x.strip() for x in tags):
+        raise StoryGenerationError("Story tags must be a list of non-empty strings.")
+    data["tags"] = [x.strip().lstrip("#")[:50] for x in tags[:15]]
+    scenes = data.get("scenes")
+    minimum, maximum = (10, 15) if kind == "short" else (40, 60)
+    if not isinstance(scenes, list) or not minimum <= len(scenes) <= maximum:
+        raise StoryGenerationError(
+            f"{kind} storyboard must contain {minimum} to {maximum} scenes."
+        )
+    normalized = []
+    for index, scene in enumerate(scenes, start=1):
+        if not isinstance(scene, dict):
+            raise StoryGenerationError(f"Scene {index} must be an object.")
+        narration = scene.get("narration")
+        image_prompt = scene.get("image_prompt")
+        duration = scene.get("duration")
+        if not isinstance(narration, str) or not narration.strip():
+            raise StoryGenerationError(f"Scene {index} has no narration.")
+        if not isinstance(image_prompt, str) or not image_prompt.strip():
+            raise StoryGenerationError(f"Scene {index} has no image prompt.")
+        try:
+            duration = float(duration)
+        except (TypeError, ValueError):
+            raise StoryGenerationError(f"Scene {index} duration must be numeric.")
+        if not 1 <= duration <= 30:
+            raise StoryGenerationError(f"Scene {index} duration must be between 1 and 30 seconds.")
+        normalized.append({
+            "narration": narration.strip(),
+            "image_prompt": image_prompt.strip()[:2048],
+            "duration": duration,
+        })
+    data["scenes"] = normalized
+    data["kind"] = kind
+    return data
+
+
+class GeminiStoryProvider:
+    """Direct Gemini Developer API adapter; API key is never logged or returned."""
+
+    def __init__(self, api_key: str | None = None, model: str | None = None,
+                 max_output_tokens: int | None = None, timeout: int = 120):
+        self.api_key = api_key if api_key is not None else settings.gemini_api_key
+        self.model = model or settings.gemini_model
+        self.max_output_tokens = max_output_tokens or settings.gemini_max_output_tokens
+        self.timeout = timeout
+
+    def is_configured(self) -> bool:
+        return bool(self.api_key)
+
+    @staticmethod
+    def _prompt(kind: str, brief: str) -> str:
+        scene_count = "10 to 15" if kind == "short" else "40 to 60"
+        target = "a YouTube Short under 60 seconds" if kind == "short" else "a coherent long-form horror film"
+        return f"""Create an original, highly engaging horror story for {target}.
+Return ONLY valid JSON, with exactly these top-level fields:
+"title" (under 100 characters), "description" (YouTube description),
+"tags" (array of up to 15 short tags), and "scenes" (array).
+Create {scene_count} scenes. Every scene must have:
+"narration" (spoken words for that scene),
+"image_prompt" (one detailed cinematic image prompt, visually consistent characters,
+setting, lighting and style; no text or lettering in the image),
+"duration" (number of seconds, between 1 and 30).
+Make the narration flow naturally across scenes, with a strong hook, escalating dread,
+clear ending and satisfying twist. Do not include camera instructions in narration.
+Use concise narration for Shorts. Avoid graphic gore. Keep character appearance consistent.
+Creator brand: HORROR STUDIO. Do not mention AI.
+User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a worldwide audience."}
+"""
+
+    @staticmethod
+    def _extract_text(payload: dict) -> str:
+        candidates = payload.get("candidates") or []
+        if not candidates:
+            feedback = payload.get("promptFeedback") or {}
+            raise StoryGenerationError(
+                f"Gemini returned no candidates (block reason: {feedback.get('blockReason', 'unknown')})."
+            )
+        candidate = candidates[0]
+        if candidate.get("finishReason") == "SAFETY":
+            raise StoryGenerationError("Gemini blocked the story request for safety.")
+        parts = (candidate.get("content") or {}).get("parts") or []
+        text = "".join(part.get("text", "") for part in parts if isinstance(part, dict))
+        if not text.strip():
+            raise StoryGenerationError("Gemini returned an empty story.")
+        return text.strip()
+
+    def generate_script(self, prompt: str, kind: str = "short") -> dict:
+        if not self.is_configured():
+            raise StoryGenerationError("Set GEMINI_API_KEY in the private deployment environment.")
+        if kind not in {"short", "longform"}:
+            raise ValueError("kind must be short or longform")
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{quote(self.model, safe='')}:generateContent"
+        )
+        body = {
+            "contents": [{"role": "user", "parts": [{"text": self._prompt(kind, prompt)}]}],
+            "generationConfig": {
+                "temperature": 0.85,
+                "maxOutputTokens": self.max_output_tokens,
+                "responseMimeType": "application/json",
+            },
+        }
+        request = Request(
+            url, data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:800]
+            raise StoryGenerationError(f"Gemini API HTTP {exc.code}: {detail}") from exc
+        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise StoryGenerationError(f"Gemini story request failed: {exc}") from exc
+
+        raw = self._extract_text(payload)
+        raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I)
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise StoryGenerationError(
+                "Gemini story was not valid JSON; it will not enter production."
+            ) from exc
+        return validate_storyboard(data, kind)
