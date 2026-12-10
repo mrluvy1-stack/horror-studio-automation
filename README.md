@@ -14,7 +14,7 @@ The image adapter uses Cloudflare Workers AI REST API with `@cf/black-forest-lab
 ## Story and narration
 The Gemini adapter creates a JSON storyboard and validates the requested scene count before production. Configure `GEMINI_API_KEY` and, if needed, `GEMINI_MODEL`. The default model ID is configurable.
 
-Narration uses local Piper TTS, not a paid per-character speech API. The worker downloads the configured voice once into `PIPER_DATA_DIR` (default `/data/voices`). The default `en_US-john-medium` voice is listed by Piper's commercial-use guide as public-domain; the actual downloaded voice's `MODEL_CARD` must be retained. Piper engine licensing is GPL-3.0-or-later. This is a practical free starting voice, not a claim of studio-quality acting.
+Narration uses local Piper TTS, not a paid per-character speech API. The worker downloads the configured voice once into `PIPER_DATA_DIR` (default `/data/voices`). The default `en_US-john-medium` voice is listed by Piper's [commercial-use guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/COMMERCIAL_USE.md) as public-domain; retain the actual downloaded voice's `MODEL_CARD` and verify its training chain. Piper engine licensing is GPL-3.0-or-later. This is a practical free starting voice, not a claim of studio-quality acting. Voice files download automatically the first time the worker needs narration.
 
 The production pipeline retains scripts and generated assets on failure. It renders vertical Shorts and horizontal long-form videos with captions and pan/zoom movement. These are cinematic illustrated videos, not AI-generated live-action footage.
 
@@ -24,7 +24,7 @@ The production pipeline retains scripts and generated assets on failure. It rend
 - One weekly long-form video on a separately configured day.
 - No Shorts on the long-form day.
 - Default timezone: Africa/Lagos.
-- A completed render should enter the publication queue while production moves to the next job.
+- The worker fills a two-day production horizon from the configured publication schedule, prevents duplicate slots, and stages each verified render in the separate publication queue while continuing with the next job.
 
 ## Run
 Copy .env.example to .env, add secrets privately, then run docker compose up --build -d. Persistent /data storage is required. Configure YouTube OAuth and Telegram allowlist before enabling publishing.
