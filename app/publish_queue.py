@@ -60,13 +60,13 @@ def _decode(row):
     return item
 
 
-def claim_due_publication():
-    now = datetime.now(timezone.utc).isoformat()
+def claim_next_publication():
+    """Claim the next ready-to-upload video, even when its YouTube publish time is later."""
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT * FROM publications
-            WHERE status='queued' AND publish_at<=?
-            ORDER BY publish_at LIMIT 1""", (now,)).fetchone()
+            WHERE status='queued'
+            ORDER BY publish_at LIMIT 1""").fetchone()
         if row is None:
             return None
         db.execute("""UPDATE publications SET status='publishing',
