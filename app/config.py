@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     auto_queue_days: int = 2
     youtube_client_secrets_file: str = "/secrets/youtube-client-secret.json"
     youtube_token_file: str = "/data/youtube-token.json"
+    youtube_oauth_redirect_uri: str = ""
+    youtube_oauth_state_file: str = "/data/youtube-oauth-state.json"
+    api_base_url: str = "http://api:8080"
     shorts_per_day_weekdays: int = 2
     shorts_per_sunday: int = 3
     longform_weekday: int = 5
