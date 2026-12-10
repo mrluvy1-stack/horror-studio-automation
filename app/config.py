@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     piper_voice_id: str = "en_US-john-medium"
     piper_data_dir: str = "/data/voices"
     piper_timeout_seconds: int = 180
+    auto_queue_days: int = 2
     youtube_client_secrets_file: str = "/secrets/youtube-client-secret.json"
     youtube_token_file: str = "/data/youtube-token.json"
     shorts_per_day_weekdays: int = 2
