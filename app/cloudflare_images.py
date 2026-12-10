@@ -22,6 +22,10 @@ class CloudflareImageError(RuntimeError):
     """Raised when Cloudflare image generation fails."""
 
 
+class CloudflarePromptRejected(CloudflareImageError):
+    """Raised when Cloudflare safety filters reject an image prompt."""
+
+
 class CloudflareFluxImageProvider:
     def __init__(
         self,
@@ -58,42 +62,44 @@ class CloudflareFluxImageProvider:
             "https://api.cloudflare.com/client/v4/accounts/"
             f"{self.account_id}/ai/run/{self.model}"
         )
-        # FLUX.1 schnell's model schema names the diffusion-step parameter "steps".
-        body = json.dumps({"prompt": prompt, "steps": self.steps}).encode("utf-8")
-        # Reserve against the UTC daily cap before making a billable inference request.
-        reserve_image_slot(settings.cloudflare_daily_image_limit)
-        request = Request(
-            url,
-            data=body,
-            headers={
+        # Retry safety-filter rejections with progressively simpler, safer wording.
+        variants = self._prompt_variants(prompt)
+        last_rejection = None
+        image_bytes = None
+        for attempt, candidate in enumerate(variants, start=1):
+            body = json.dumps({"prompt": candidate, "steps": self.steps}).encode("utf-8")
+            reserve_image_slot(settings.cloudflare_daily_image_limit)
+            request = Request(url, data=body, headers={
                 "Authorization": f"Bearer {self.api_token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
+                "Content-Type": "application/json", "Accept": "application/json",
                 "User-Agent": "HorrorStudioAutomation/0.1",
-            },
-            method="POST",
-        )
+            }, method="POST")
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    payload = response.read()
+                image_bytes = self._decode_image_response(payload)
+                if attempt > 1:
+                    log.warning("Scene prompt accepted after safe rewrite attempt %s", attempt)
+                break
+            except HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:1000]
+                if exc.code == 429 and ("daily free allocation" in detail.lower() or "10,000 neurons" in detail.lower()):
+                    from app.usage import DailyImageBudgetExceeded
+                    raise DailyImageBudgetExceeded("Cloudflare account daily free neuron allocation is exhausted; pause until UTC reset.") from exc
+                if self._is_prompt_rejection(detail):
+                    last_rejection = detail
+                    log.warning("Cloudflare rejected scene prompt (attempt %s/%s); trying safer wording", attempt, len(variants))
+                    continue
+                raise CloudflareImageError(f"Cloudflare Workers AI returned HTTP {exc.code}: {detail}") from exc
+            except CloudflarePromptRejected as exc:
+                last_rejection = str(exc)
+                log.warning("Cloudflare rejected scene prompt (attempt %s/%s); trying safer wording", attempt, len(variants))
+                continue
+            except (URLError, TimeoutError) as exc:
+                raise CloudflareImageError(f"Cloudflare image request failed: {exc}") from exc
+        if image_bytes is None:
+            raise CloudflarePromptRejected("Cloudflare safety filter rejected all safe prompt alternatives. Last response: " + str(last_rejection or "prompt rejected"))
 
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                payload = response.read()
-        except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:1000]
-            if exc.code == 429 and (
-                "daily free allocation" in detail.lower()
-                or "10,000 neurons" in detail.lower()
-            ):
-                from app.usage import DailyImageBudgetExceeded
-                raise DailyImageBudgetExceeded(
-                    "Cloudflare account daily free neuron allocation is exhausted; pause until UTC reset."
-                ) from exc
-            raise CloudflareImageError(
-                f"Cloudflare Workers AI returned HTTP {exc.code}: {detail}"
-            ) from exc
-        except (URLError, TimeoutError) as exc:
-            raise CloudflareImageError(f"Cloudflare image request failed: {exc}") from exc
-
-        image_bytes = self._decode_image_response(payload)
         target = Path(destination)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary_target = target.with_name(target.name + ".partial")
@@ -101,6 +107,20 @@ class CloudflareFluxImageProvider:
         temporary_target.replace(target)
         log.info("Generated image saved to %s (%s bytes)", target, len(image_bytes))
         return str(target)
+
+    @staticmethod
+    def _prompt_variants(prompt: str) -> list[str]:
+        """Create bounded, safer rewrites while preserving the scene setting."""
+        import re
+        cleaned = re.sub(r"\b(demonic|demon|blood|bloody|gore|gory|murder|dead body|corpse|torture|weapon|stab|wound|scream)\b", "mysterious", prompt, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\b(terrified|horrified|screaming|screamed)\b", "uneasy", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.;")
+        return list(dict.fromkeys(v[:2048] for v in [cleaned, "Cinematic atmospheric horror illustration: " + cleaned + ". Empty fictional setting, dramatic shadows, no text.", "Cinematic illustrated eerie Victorian hallway at night, antique brass key hook, thin red thread, rain-lit window, deep shadows, atmospheric mystery, painterly realism, no people, no text, no injury."] if v))
+
+    @staticmethod
+    def _is_prompt_rejection(detail: str) -> bool:
+        value = (detail or "").lower().replace(" ", "")
+        return '"code":8007' in value or "nsfw" in value or "safetyfilter" in value or "contentmoderation" in value or "promptrejected" in value
 
     @staticmethod
     def _decode_image_response(payload: bytes) -> bytes:
@@ -116,6 +136,8 @@ class CloudflareFluxImageProvider:
         if data.get("success") is False:
             errors = data.get("errors") or []
             message = "; ".join(str(item.get("message", item)) for item in errors)
+            if CloudflareFluxImageProvider._is_prompt_rejection(json.dumps(errors)):
+                raise CloudflarePromptRejected(message or "Cloudflare safety filter rejected the image prompt.")
             raise CloudflareImageError(message or "Cloudflare reported image generation failure.")
 
         result = data.get("result", data)
