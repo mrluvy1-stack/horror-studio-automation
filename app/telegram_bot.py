@@ -91,6 +91,8 @@ async def publish_cmd(message: Message):
             f"{item['kind']} | {item['status']} | {item['publish_at']} | "
             f"{item['id'][:8]}"
         )
+        if item.get("youtube_video_id"):
+            line += f"\nYouTube: https://youtu.be/{item['youtube_video_id']}"
         if item.get("error"):
             line += f"\nError: {item['error'][:180]}"
         lines.append(line)
