@@ -58,8 +58,12 @@ def validate_storyboard(data: dict, kind: str) -> dict:
             raise StoryGenerationError(f"Scene {index} duration must be numeric.")
         if not 1 <= duration <= 30:
             raise StoryGenerationError(f"Scene {index} duration must be between 1 and 30 seconds.")
+        sound_effect_prompt = scene.get("sound_effect_prompt") or "subtle eerie wind with a distant low rumble"
+        if not isinstance(sound_effect_prompt, str):
+            raise StoryGenerationError(f"Scene {index} sound_effect_prompt must be text.")
         normalized.append({
             "narration": narration.strip(),
+            "sound_effect_prompt": sound_effect_prompt.strip()[:500],
             "image_prompt": (
                 f"Visual style: {data['visual_style']}. "
                 f"Character continuity: {data['character_bible']}. "
@@ -105,7 +109,8 @@ Create {scene_count} scenes. For Shorts, use 3–5 seconds per scene and make to
 "narration" (spoken words for that scene),
 "image_prompt" (one detailed cinematic image prompt, visually consistent characters,
 setting, lighting and style; no text or lettering in the image),
-"duration" (number of seconds, between 1 and 30).
+"duration" (number of seconds, between 1 and 30),
+"sound_effect_prompt" (brief description of one subtle atmospheric or foreground sound for this scene; no music).
 Make the narration flow naturally across scenes, with a strong hook, escalating dread,
 clear ending and satisfying twist. Do not include camera instructions in narration.
 Use concise narration for Shorts. Avoid graphic gore. Keep character appearance consistent.
