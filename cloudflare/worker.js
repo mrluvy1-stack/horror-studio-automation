@@ -124,7 +124,7 @@ async function dispatchNextJob(env) {
     });
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 800);
-      const status = Number(job.attempts || 0) >= 3 ? "failed" : "queued";
+      const status = Number(job.attempts || 0) + 1 >= 3 ? "failed" : "queued";
       await env.DB.prepare(
         "UPDATE jobs SET status=?,error=?,started_at=NULL,updated_at=? WHERE id=?"
       ).bind(status, `GitHub dispatch failed (${response.status}): ${detail}`, new Date().toISOString(), job.id).run();
