@@ -104,7 +104,7 @@ async function dispatchNextJob(env) {
   if (!job) return;
   const stamp = new Date().toISOString();
   await env.DB.prepare(
-    "UPDATE jobs SET status='processing',attempts=attempts+1,started_at=?,updated_at=?,error=NULL WHERE id=? AND status='queued'"
+    "UPDATE jobs SET status='processing',attempts=attempts+1,started_at=?,updated_at=?,error=NULL,progress_percent=0,progress_message='Starting production' WHERE id=? AND status='queued'"
   ).bind(stamp, stamp, job.id).run();
   const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/production.yml/dispatches`;
   try {
@@ -212,10 +212,10 @@ async function handleTelegram(request, env) {
     await telegramSend(env, chatId, await scheduleSummary(env));
   } else if (command === "/queue") {
     const rows = await env.DB.prepare(
-      "SELECT id,kind,status,publish_at,error,story_json FROM jobs WHERE status NOT IN ('scheduled') ORDER BY created_at DESC LIMIT 10"
+      "SELECT id,kind,status,publish_at,error,story_json,progress_percent,progress_message FROM jobs WHERE status NOT IN ('scheduled') ORDER BY created_at DESC LIMIT 10"
     ).all();
     const lines = (rows.results || []).map(x =>
-      `${x.kind} | ${x.status} | ${x.id.slice(0,8)} | ${x.story_json ? (JSON.parse(x.story_json).title || "") : ""} | ${x.publish_at}${x.error ? "\n" + x.error.slice(0,140) : ""}`);
+      `${x.kind} | ${x.status} | ${x.progress_percent || 0}% | ${x.id.slice(0,8)} | ${x.story_json ? (JSON.parse(x.story_json).title || "") : ""} | ${x.publish_at}${x.progress_message ? "\n" + x.progress_message : ""}${x.error ? "\n" + x.error.slice(0,140) : ""}`);
     await telegramSend(env, chatId, lines.join("\n\n") || "Production queue is empty.");
   } else if (command === "/publish") {
     const rows = await env.DB.prepare(
@@ -367,7 +367,7 @@ async function markJobUploaded(request, env, jobId) {
   const body = await request.json();
   if (!body.youtube_video_id) return json({ error: "youtube_video_id_required" }, 400);
   const stamp = new Date().toISOString();
-  await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,story_json=?,started_at=NULL,error=NULL,updated_at=? WHERE id=?")
+  await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,story_json=?,started_at=NULL,error=NULL,progress_percent=100,progress_message='Scheduled on YouTube',updated_at=? WHERE id=?")
     .bind(body.youtube_video_id, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
   await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
     `Horror Studio video accepted by YouTube: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "scheduled"}`);
@@ -401,13 +401,13 @@ async function completeJob(request, env, jobId) {
     const retryAt = new Date(body.retry_at);
     const publishAt = new Date(job?.publish_at || 0);
     if (Number.isFinite(retryAt.getTime()) && publishAt.getTime() > retryAt.getTime() + UPLOAD_BUFFER_MS) {
-      await env.DB.prepare("UPDATE jobs SET status='queued',available_at=?,error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
+      await env.DB.prepare("UPDATE jobs SET status='queued',available_at=?,error=?,story_json=?,started_at=NULL,progress_percent=0,progress_message='Paused until UTC reset',updated_at=? WHERE id=?")
         .bind(retryAt.toISOString(), String(body.error || "Daily image budget exhausted").slice(0,2000),
           body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
       await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
         `Horror Studio paused job ${String(jobId).slice(0,8)} until ${retryAt.toISOString()} UTC. It will resume automatically.`);
     } else {
-      await env.DB.prepare("UPDATE jobs SET status='failed',error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
+      await env.DB.prepare("UPDATE jobs SET status='failed',error=?,story_json=?,started_at=NULL,progress_message='Failed',updated_at=? WHERE id=?")
         .bind("Daily image budget was exhausted too close to the scheduled release; this slot was skipped.",
           body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
       await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
@@ -415,7 +415,7 @@ async function completeJob(request, env, jobId) {
     }
   } else if (body.status === "scheduled" && body.youtube_video_id) {
     const existing = await env.DB.prepare("SELECT status FROM jobs WHERE id=?").bind(jobId).first();
-    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
+    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,started_at=NULL,progress_percent=100,progress_message='Scheduled on YouTube',updated_at=? WHERE id=?")
       .bind(body.youtube_video_id, body.warning || null, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
     if (existing?.status !== "scheduled") {
       await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
