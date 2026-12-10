@@ -15,6 +15,7 @@ from app.scheduler import build_weekly_plan
 from app.schedule import upcoming_slots
 from app.queue import initialize, enqueue, list_jobs
 from app.youtube import SCOPES
+from app.usage import image_usage_snapshot
 
 @asynccontextmanager
 async def lifespan(app):
@@ -28,6 +29,12 @@ app = FastAPI(title="Horror Studio Automation", version="0.3.0", lifespan=lifesp
 @app.get("/health")
 def health():
     return {"ok": True, "service": "horror-studio-automation", "timezone": settings.app_timezone}
+
+
+@app.get("/usage")
+def usage(authorization: str | None = Header(default=None)):
+    _authorize(authorization.removeprefix("Bearer ") if authorization else None)
+    return image_usage_snapshot(settings.cloudflare_daily_image_limit)
 
 
 @app.get("/schedule/preview")
