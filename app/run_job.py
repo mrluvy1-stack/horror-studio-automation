@@ -96,7 +96,7 @@ def _preview_story(kind: str) -> dict:
             ("She blamed the little brass key hanging by her front door. It never moved.", "Small antique brass key hanging alone on a hook beside the front door"),
             ("One night, she tied a red thread around the key to prove nobody touched it.", "Woman tying a thin red thread around an antique key on a wall hook"),
             ("At 3:17, the bell rang. The red thread was still tied—but the key was gone.", "Empty wall hook with a cut red thread dangling, dark hallway"),
-            ("A whisper came from inside the bedroom: 'You found me.'", "Closed bedroom door in darkness, faint light beneath it"),
+            ("A whisper came from inside the bedroom: 'Let me out.'", "Closed bedroom door in darkness, faint light beneath it"),
             ("Mara opened it. The room was empty, except for wet footprints leading to her mirror.", "Empty old bedroom with wet footprints ending at a tall antique mirror"),
             ("In the glass, her reflection held the missing key—and smiled before she did.", "Antique mirror showing a smiling reflection holding a brass key while real woman looks terrified"),
             ("She remembered the clue: the bell had always rung from the side of the mirror.", "Close-up of tiny brass bell mounted on the mirror frame, matching the opening bell"),
@@ -118,9 +118,25 @@ def _preview_story(kind: str) -> dict:
         "character_bible": "Mara is a young adult woman with shoulder-length dark hair and a faded blue sweater; keep her appearance consistent.",
         "setting_bible": "An old Victorian house during a rainy night; keep the layout and weather consistent.",
         "scenes": [
-            {"narration": narration, "image_prompt": image_prompt, "duration": duration,
-             "sound_effect_prompt": "rain on old windows, distant wind, low unsettling room tone"}
-            for narration, image_prompt in beats
+            {
+                "narration": narration,
+                "voice_segments": (
+                    [
+                        {"text": "A whisper came from inside the bedroom:", "voice": "narrator"},
+                        {"text": "'Let me out.'", "voice": "creature"},
+                    ] if index == 4 else [{"text": narration, "voice": "narrator"}]
+                ),
+                "image_prompt": image_prompt,
+                "duration": duration,
+                "sound_effect_prompt": (
+                    "demonic whisper and deep creature growl from behind the bedroom door"
+                    if index == 4 else
+                    "metallic bell ring and wardrobe-like wood creak, distant rain and wind"
+                    if index in {0, 3, 5, 7} else
+                    "rain on old windows, distant wind, low unsettling room tone"
+                ),
+            }
+            for index, (narration, image_prompt) in enumerate(beats)
         ],
     }
 
