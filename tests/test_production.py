@@ -49,7 +49,7 @@ def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
     assert Path(output).read_bytes() == b"rendered-video"
     assert len(calls["scenes"]) == 10
     assert calls["aspect"] == "vertical"
-    assert calls["music"] == str(tmp_path / "horror-ambience.wav")
+    assert Path(calls["music"]) == tmp_path / "horror-ambience.wav"
     assert calls["ambience_duration"] > 0
     assert calls["scenes"][0]["duration"] == 5.0
     assert "Whisper 0" in calls["subtitles"]
