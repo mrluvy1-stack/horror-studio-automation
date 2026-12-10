@@ -23,7 +23,7 @@ def test_downloads_voice_once_and_synthesizes(monkeypatch, tmp_path):
     output = provider.synthesize("The door opened.", str(tmp_path / "out.wav"))
     assert Path(output).read_bytes() == b"wav"
     assert len(calls) == 1
-    assert "--model" in calls[0]
+    assert "-m" in calls[0]
     assert "en_US-john-medium" in calls[0]
 
 
