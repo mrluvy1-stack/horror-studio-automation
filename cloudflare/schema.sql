@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   available_at TEXT,
   youtube_video_id TEXT,
   story_json TEXT,
+  progress_percent INTEGER NOT NULL DEFAULT 0,
+  progress_message TEXT,
   error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
