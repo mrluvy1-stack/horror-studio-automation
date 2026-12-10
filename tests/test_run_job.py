@@ -12,9 +12,11 @@ def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
     monkeypatch.setattr(run_job, "CloudflareFluxImageProvider", lambda: "image-provider")
     monkeypatch.setattr(run_job, "PiperVoiceProvider", lambda **kwargs: "voice-provider")
     class FakePipeline:
-        def __init__(self, *args):
-            pass
+        def __init__(self, *args, **kwargs):
+            self.progress_callback = kwargs.get("progress_callback")
         def produce(self, job, workspace):
+            if self.progress_callback:
+                self.progress_callback(15, "Scene generation started")
             workspace = Path(workspace)
             (workspace / "story.json").write_text(json.dumps({
                 "title": "The Door Beneath",
