@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 from app.render import probe_media, render_storyboard, render_thumbnail
@@ -32,34 +31,10 @@ class ProductionPipeline:
             except Exception:
                 pass
 
-    def _synthesize_scene_voice(self, scene: dict, destination: Path, workspace: Path, index: int):
-        segments = scene.get("voice_segments") or [{"text": scene["narration"], "voice": "narrator"}]
-        if len(segments) == 1:
-            self.voice_provider.synthesize(
-                segments[0]["text"], str(destination), voice=segments[0]["voice"]
-            )
-            return
-        segment_paths = []
-        for part_index, segment in enumerate(segments, start=1):
-            part_path = workspace / f"scene-{index:03d}-voice-{part_index:02d}.wav"
-            if not part_path.is_file() or part_path.stat().st_size == 0:
-                self.voice_provider.synthesize(
-                    segment["text"], str(part_path), voice=segment["voice"]
-                )
-            segment_paths.append(part_path)
-        concat_file = workspace / f"scene-{index:03d}-voice-concat.txt"
-        concat_file.write_text(
-            "".join(f"file '{path.as_posix()}'\n" for path in segment_paths),
-            encoding="utf-8",
-        )
-        temporary = destination.with_name(destination.stem + ".partial.wav")
-        subprocess.run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
-            "-c:a", "pcm_s16le", "-ar", "44100", str(temporary),
-        ], check=True, capture_output=True, text=True, timeout=180)
-        if not temporary.is_file() or temporary.stat().st_size == 0:
-            raise ProductionError("Could not join narrator and character voice segments.")
-        temporary.replace(destination)
+    def _synthesize_scene_voice(self, scene: dict, destination: Path):
+        # One narrator performs every spoken line; character identity is conveyed
+        # by the writing, while separate nonverbal SFX provide the horror texture.
+        self.voice_provider.synthesize(scene["narration"], str(destination))
 
     def produce(self, job: dict, workspace: str | Path) -> str:
         kind = job.get("kind")
@@ -95,7 +70,7 @@ class ProductionPipeline:
             if not image_path.is_file() or image_path.stat().st_size == 0:
                 self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
             if not audio_path.is_file() or audio_path.stat().st_size == 0:
-                self._synthesize_scene_voice(scene, audio_path, workspace, index)
+                self._synthesize_scene_voice(scene, audio_path)
             if not image_path.is_file() or image_path.stat().st_size == 0:
                 raise ProductionError(f"Image provider did not create scene {index}.")
             if not audio_path.is_file() or audio_path.stat().st_size == 0:
