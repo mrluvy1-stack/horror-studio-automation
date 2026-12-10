@@ -22,7 +22,7 @@ async def help_cmd(message: Message):
         await message.answer(
             "Horror Studio controls\n/status — provider readiness\n"
             "/schedule — weekly schedule\n/queue — production queue\n"
-            "/publish — YouTube publication queue\n/auth — connect your YouTube channel"
+            "/publish — YouTube publication queue\n/usage — daily image budget\n/auth — connect your YouTube channel"
         )
 
 
@@ -37,7 +37,7 @@ async def status_cmd(message: Message):
         "Horror Studio service status\n"
         "Telegram: online\n"
         f"Story generation: {gemini}\n"
-        f"Image generation: {images}\n"
+        f"Image generation: {images} ({usage['used']}/{usage['limit']} images UTC today)\n"
         f"Local Piper voice: {settings.piper_voice_id} (downloads on first job)\n"
         f"YouTube: {youtube}\n"
         "YouTube publishes videos automatically after their private scheduled uploads are accepted."
