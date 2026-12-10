@@ -66,15 +66,17 @@ def claim_next_publication():
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT * FROM publications
-            WHERE status='queued'
+            WHERE status IN ('queued','uploaded')
             ORDER BY publish_at LIMIT 1""").fetchone()
         if row is None:
             return None
         db.execute("""UPDATE publications SET status='publishing',
-            attempts=attempts+1,updated_at=? WHERE id=? AND status='queued'""",
+            attempts=attempts+1,updated_at=? WHERE id=? AND status IN ('queued','uploaded')""",
             (now, row["id"]))
         updated = db.execute("SELECT * FROM publications WHERE id=?", (row["id"],)).fetchone()
-        return _decode(updated)
+        item = _decode(updated)
+        item["already_uploaded"] = bool(item.get("youtube_video_id"))
+        return item
 
 
 def claim_due_publication():
@@ -94,14 +96,24 @@ def claim_due_publication():
         return _decode(updated)
 
 
-def complete_publication(publication_id: str, youtube_video_id: str):
+def mark_publication_uploaded(publication_id: str, youtube_video_id: str):
+    if not youtube_video_id:
+        raise ValueError("YouTube video ID is required")
+    with _connect() as db:
+        db.execute("""UPDATE publications SET status='uploaded',
+            youtube_video_id=?,updated_at=?
+            WHERE id=? AND status='publishing'""",
+            (youtube_video_id, datetime.now(timezone.utc).isoformat(), publication_id))
+
+
+def complete_publication(publication_id: str, youtube_video_id: str, warning: str | None = None):
     if not youtube_video_id:
         raise ValueError("YouTube video ID is required")
     with _connect() as db:
         db.execute("""UPDATE publications SET status='scheduled',
-            youtube_video_id=?,error=NULL,updated_at=?
+            youtube_video_id=?,error=?,updated_at=?
             WHERE id=? AND status='publishing'""",
-            (youtube_video_id, datetime.now(timezone.utc).isoformat(), publication_id))
+            (youtube_video_id, warning, datetime.now(timezone.utc).isoformat(), publication_id))
 
 
 def fail_publication(publication_id: str, error: str):
@@ -125,6 +137,8 @@ def list_publications(limit: int = 30):
 
 def recover_interrupted_publications() -> int:
     with _connect() as db:
-        cur = db.execute("""UPDATE publications SET status='queued',updated_at=?
+        cur = db.execute("""UPDATE publications
+            SET status=CASE WHEN youtube_video_id IS NOT NULL THEN 'uploaded' ELSE 'queued' END,
+            attempts=MAX(0,attempts-1),updated_at=?
             WHERE status='publishing'""", (datetime.now(timezone.utc).isoformat(),))
         return cur.rowcount
