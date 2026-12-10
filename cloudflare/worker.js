@@ -433,6 +433,8 @@ export default {
     if (match && request.method === "POST") return completeJob(request, env, match[1]);
     const uploadedMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/uploaded$/);
     if (uploadedMatch && request.method === "POST") return markJobUploaded(request, env, uploadedMatch[1]);
+    const jobMatch = url.pathname.match(/^\\/internal\\/jobs\\/([a-zA-Z0-9-]+)$/);
+    if (jobMatch && request.method === "GET") return getJob(request, env, jobMatch[1]);
     return json({ error: "not_found" }, 404);
   },
   async scheduled(event, env, ctx) {
