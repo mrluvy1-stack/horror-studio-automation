@@ -1,0 +1,89 @@
+"""End-to-end storyboard production orchestration.
+
+The voice engine is injected deliberately: no unlicensed hosted voice service is
+silently selected. The pipeline keeps all assets when any stage fails.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from app.render import probe_media, render_storyboard
+from app.story import validate_storyboard
+
+
+class ProductionError(RuntimeError):
+    pass
+
+
+class ProductionPipeline:
+    def __init__(self, story_provider, image_provider, voice_provider, renderer=None):
+        self.story_provider = story_provider
+        self.image_provider = image_provider
+        self.voice_provider = voice_provider
+        self.renderer = renderer or render_storyboard
+
+    def produce(self, job: dict, workspace: str | Path) -> str:
+        kind = job.get("kind")
+        if kind not in {"short", "longform"}:
+            raise ProductionError("Production job kind must be short or longform.")
+        workspace = Path(workspace).resolve()
+        workspace.mkdir(parents=True, exist_ok=True)
+        prompt = str((job.get("payload") or {}).get("prompt", "")).strip()
+        story = self.story_provider.generate_script(prompt, kind=kind)
+        story = validate_storyboard(story, kind)
+        (workspace / "story.json").write_text(
+            json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+        scenes = []
+        subtitle_entries = []
+        elapsed = 0.0
+        for index, scene in enumerate(story["scenes"], start=1):
+            image_path = workspace / f"scene-{index:03d}.jpg"
+            audio_path = workspace / f"scene-{index:03d}.mp3"
+            self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
+            self.voice_provider.synthesize(scene["narration"], str(audio_path), voice="narrator")
+            if not image_path.is_file() or image_path.stat().st_size == 0:
+                raise ProductionError(f"Image provider did not create scene {index}.")
+            if not audio_path.is_file() or audio_path.stat().st_size == 0:
+                raise ProductionError(f"Voice provider did not create scene {index} audio.")
+            audio_info = probe_media(audio_path)
+            audio_duration = float(audio_info.get("format", {}).get("duration", 0))
+            if audio_duration <= 0:
+                raise ProductionError(f"Scene {index} audio has no valid duration.")
+            duration = max(float(scene["duration"]), audio_duration + 0.15)
+            scenes.append({
+                "image": str(image_path),
+                "audio": str(audio_path),
+                "duration": duration,
+            })
+            subtitle_entries.append((elapsed, elapsed + duration, scene["narration"]))
+            elapsed += duration
+
+        subtitle_path = workspace / "captions.srt"
+        subtitle_path.write_text(
+            self._make_srt(subtitle_entries), encoding="utf-8"
+        )
+        output_path = workspace / "final.mp4"
+        aspect = "vertical" if kind == "short" else "horizontal"
+        self.renderer(scenes, output_path, aspect=aspect, subtitles=subtitle_path)
+        if not output_path.is_file() or output_path.stat().st_size == 0:
+            raise ProductionError("Renderer did not produce a non-empty final video.")
+        return str(output_path)
+
+    @staticmethod
+    def _make_srt(entries):
+        def stamp(seconds):
+            millis = int(round(seconds * 1000))
+            hours, millis = divmod(millis, 3_600_000)
+            minutes, millis = divmod(millis, 60_000)
+            secs, millis = divmod(millis, 1000)
+            return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+        blocks = []
+        for index, (start, end, text) in enumerate(entries, start=1):
+            safe_text = str(text).replace("-->", "→")
+            blocks.append(
+                f"{index}\n{stamp(start)} --> {stamp(end)}\n{safe_text}"
+            )
+        return "\n\n".join(blocks) + "\n"
