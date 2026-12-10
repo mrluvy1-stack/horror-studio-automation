@@ -19,7 +19,7 @@ def authorized(message: Message) -> bool:
 async def help_cmd(message: Message):
     if authorized(message):
         await message.answer(
-            "Horror Studio controls\n/status — service status\n"
+            "Horror Studio controls\n/status — provider readiness\n"
             "/schedule — weekly schedule\n/queue — production queue\n"
             "/publish — YouTube publication queue"
         )
@@ -27,11 +27,20 @@ async def help_cmd(message: Message):
 
 @dp.message(Command("status"))
 async def status_cmd(message: Message):
-    if authorized(message):
-        await message.answer(
-            "Telegram bot is online. Automatic generation and publishing remain "
-            "disabled until provider integrations and YouTube OAuth are completed."
-        )
+    if not authorized(message):
+        return
+    gemini = "ready" if settings.gemini_api_key else "missing GEMINI_API_KEY"
+    images = "ready" if settings.cloudflare_account_id and settings.cloudflare_api_token else "missing Cloudflare AI credentials"
+    youtube = "OAuth not connected" if not __import__("pathlib").Path(settings.youtube_token_file).is_file() else "OAuth token file found"
+    await message.answer(
+        "Horror Studio service status\n"
+        "Telegram: online\n"
+        f"Story generation: {gemini}\n"
+        f"Image generation: {images}\n"
+        f"Local Piper voice: {settings.piper_voice_id} (downloads on first job)\n"
+        f"YouTube: {youtube}\n"
+        "Publishing remains queued until the scheduled upload worker is enabled."
+    )
 
 
 @dp.message(Command("schedule"))
@@ -58,8 +67,13 @@ async def queue_cmd(message: Message):
     if not jobs:
         await message.answer("Production queue is empty.")
         return
-    lines = [f"{j['kind']} | {j['status']} | {j['id'][:8]}" for j in jobs]
-    await message.answer("\n".join(lines))
+    lines = []
+    for job in jobs:
+        line = f"{job['kind']} | {job['status']} | {job['id'][:8]}"
+        if job.get("error"):
+            line += f"\nError: {job['error'][:180]}"
+        lines.append(line)
+    await message.answer("\n\n".join(lines))
 
 
 @dp.message(Command("publish"))
@@ -71,12 +85,16 @@ async def publish_cmd(message: Message):
     if not items:
         await message.answer("YouTube publication queue is empty.")
         return
-    lines = [
-        f"{item['kind']} | {item['status']} | {item['publish_at']} | "
-        f"{item['id'][:8]}"
-        for item in items
-    ]
-    await message.answer("\n".join(lines))
+    lines = []
+    for item in items:
+        line = (
+            f"{item['kind']} | {item['status']} | {item['publish_at']} | "
+            f"{item['id'][:8]}"
+        )
+        if item.get("error"):
+            line += f"\nError: {item['error'][:180]}"
+        lines.append(line)
+    await message.answer("\n\n".join(lines))
 
 
 async def run_bot():
