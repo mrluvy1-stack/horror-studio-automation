@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.config import settings
@@ -59,9 +60,8 @@ async def run_worker():
             log.info("Production job %s is ready at %s", job["id"], path)
         except DailyImageBudgetExceeded as exc:
             retry_at = (
-                __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
-                .replace(hour=0, minute=0, second=0, microsecond=0)
-                + __import__("datetime").timedelta(days=1)
+                datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+                + timedelta(days=1)
             ).isoformat()
             log.warning("Deferring job %s until the UTC image quota resets: %s", job["id"], exc)
             defer(job["id"], str(exc), retry_at)
