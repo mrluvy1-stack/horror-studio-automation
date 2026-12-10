@@ -52,6 +52,13 @@ def fetch_youtube_credentials() -> Path:
     return token_path
 
 
+def mark_job_uploaded(job_id: str, video_id: str, publish_at: str, story: dict):
+    return _worker_request(
+        f"/internal/jobs/{job_id}/uploaded", "POST",
+        {"youtube_video_id": video_id, "publish_at": publish_at, "story": story},
+    )
+
+
 def report_job(job_id: str, status: str, *, video_id: str | None = None,
                publish_at: str | None = None, warning: str | None = None,
                error: str | None = None, story: dict | None = None):
@@ -115,6 +122,7 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> di
             thumbnail_path=str(thumbnail) if thumbnail.is_file() else None,
             workspace=str(workspace),
             cleanup=True,
+            on_uploaded=lambda video_id: mark_job_uploaded(job_id, video_id, publish_at, story),
         )
         uploaded_video_id = result.get("id")
         if not uploaded_video_id:
