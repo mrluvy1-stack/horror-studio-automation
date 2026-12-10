@@ -1,5 +1,6 @@
 """Telegram bot with strict owner allowlist."""
 import asyncio
+import aiohttp
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command
 from aiogram.types import Message
@@ -21,7 +22,7 @@ async def help_cmd(message: Message):
         await message.answer(
             "Horror Studio controls\n/status — provider readiness\n"
             "/schedule — weekly schedule\n/queue — production queue\n"
-            "/publish — YouTube publication queue"
+            "/publish — YouTube publication queue\n/auth — connect your YouTube channel"
         )
 
 
@@ -39,8 +40,35 @@ async def status_cmd(message: Message):
         f"Image generation: {images}\n"
         f"Local Piper voice: {settings.piper_voice_id} (downloads on first job)\n"
         f"YouTube: {youtube}\n"
-        "Publishing remains queued until the scheduled upload worker is enabled."
+        "YouTube publishes videos automatically after their private scheduled uploads are accepted."
     )
+
+
+@dp.message(Command("auth"))
+async def auth_cmd(message: Message):
+    if not authorized(message):
+        return
+    if not settings.admin_api_token:
+        await message.answer("Admin API token is not configured.")
+        return
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                f"{settings.api_base_url.rstrip('/')}/oauth/youtube/start",
+                headers={"Authorization": f"Bearer {settings.admin_api_token}"},
+                timeout=aiohttp.ClientTimeout(total=20),
+            ) as response:
+                data = await response.json()
+                if response.status != 200:
+                    await message.answer(f"YouTube setup is not ready: {data.get('detail', 'unknown error')}")
+                    return
+        await message.answer(
+            "Open this Google authorization link and approve Horror Studio's YouTube upload access:\n"
+            + data["authorization_url"]
+            + "\n\nThe link expires in 15 minutes. Return here after Google confirms success."
+        )
+    except Exception:
+        await message.answer("Could not start YouTube authorization. Check the API service and OAuth settings.")
 
 
 @dp.message(Command("schedule"))
