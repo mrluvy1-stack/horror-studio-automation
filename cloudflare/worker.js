@@ -1,0 +1,390 @@
+const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+const UPLOAD_BUFFER_MS = 15 * 60 * 1000;
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status, headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+function html(message, status = 200) {
+  return new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="font-family:Arial,sans-serif;padding:32px"><h2>Horror Studio</h2><p>${message}</p></body></html>`, {
+    status, headers: { "content-type": "text/html; charset=utf-8" },
+  });
+}
+function isAuthorized(request, env) {
+  const header = request.headers.get("authorization") || "";
+  return !!env.WORKER_ACTION_SECRET && header === `Bearer ${env.WORKER_ACTION_SECRET}`;
+}
+async function telegramSend(env, chatId, text) {
+  if (!env.TELEGRAM_BOT_TOKEN || !chatId) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: String(chatId), text: String(text).slice(0, 4000), disable_web_page_preview: true }),
+    });
+  } catch (_) {
+    // Telegram notifications are best-effort and must not break scheduling.
+  }
+}
+function localParts(date, timezone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  const out = {};
+  for (const p of parts) if (p.type !== "literal") out[p.type] = Number(p.value);
+  return out;
+}
+function localDateString(date, timezone) {
+  const p = localParts(date, timezone);
+  return `${p.year}-${String(p.month).padStart(2,"0")}-${String(p.day).padStart(2,"0")}`;
+}
+function addDate(dateString, days) {
+  const d = new Date(`${dateString}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function localToUtc(dateString, timeString, timezone) {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const [hour, minute] = timeString.split(":").map(Number);
+  const target = Date.UTC(year, month - 1, day, hour, minute, 0);
+  let guess = target;
+  for (let i = 0; i < 3; i++) {
+    const p = localParts(new Date(guess), timezone);
+    const represented = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    guess = target - (represented - guess);
+  }
+  return new Date(guess);
+}
+function splitTimes(value, fallback) {
+  return String(value || fallback).split(",").map(x => x.trim()).filter(Boolean);
+}
+async function ensureUpcomingJobs(env) {
+  const timezone = env.APP_TIMEZONE || "Africa/Lagos";
+  const days = Math.max(1, Math.min(3, Number(env.AUTO_QUEUE_DAYS || 2)));
+  const now = new Date();
+  const today = localDateString(now, timezone);
+  const longDay = Number(env.LONGFORM_WEEKDAY ?? 5); // Monday=0, Saturday=5
+  const shortWeekday = splitTimes(env.SHORTS_PUBLISH_TIMES, "10:00,18:00").slice(0, 2);
+  const shortSunday = splitTimes(env.SUNDAY_SHORTS_PUBLISH_TIMES, "09:00,14:00,19:00").slice(0, 3);
+  for (let offset = 0; offset < days; offset++) {
+    const date = addDate(today, offset);
+    const jsDay = new Date(`${date}T12:00:00Z`).getUTCDay(); // Sunday=0
+    const mondayFirstDay = (jsDay + 6) % 7;
+    let slots;
+    if (mondayFirstDay === longDay) {
+      slots = [{ kind: "longform", time: env.LONGFORM_PUBLISH_TIME || "17:00" }];
+    } else if (jsDay === 0) {
+      slots = shortSunday.map(time => ({ kind: "short", time }));
+    } else {
+      slots = shortWeekday.map(time => ({ kind: "short", time }));
+    }
+    for (const slot of slots) {
+      const publishAt = localToUtc(date, slot.time, timezone);
+      if (publishAt.getTime() <= now.getTime() + UPLOAD_BUFFER_MS) continue;
+      const key = `${date}:${slot.kind}:${slot.time}`;
+      const id = crypto.randomUUID();
+      const stamp = new Date().toISOString();
+      await env.DB.prepare(`INSERT OR IGNORE INTO jobs
+        (id,schedule_key,kind,publish_at,status,created_at,updated_at)
+        VALUES(?,?,?,?,'queued',?,?)`)
+        .bind(id, key, slot.kind, publishAt.toISOString(), stamp, stamp).run();
+    }
+  }
+}
+async function dispatchNextJob(env) {
+  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='processing'").first();
+  if (Number(active?.n || 0) > 0) return;
+  const now = new Date().toISOString();
+  const job = await env.DB.prepare(
+    "SELECT * FROM jobs WHERE status='queued' AND publish_at>? ORDER BY publish_at LIMIT 1"
+  ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString()).first();
+  if (!job) return;
+  const stamp = new Date().toISOString();
+  await env.DB.prepare(
+    "UPDATE jobs SET status='processing',attempts=attempts+1,started_at=?,updated_at=?,error=NULL WHERE id=? AND status='queued'"
+  ).bind(stamp, stamp, job.id).run();
+  const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/production.yml/dispatches`;
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "authorization": `Bearer ${env.GITHUB_TOKEN}`,
+        "accept": "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "horror-studio-control-plane",
+      },
+      body: JSON.stringify({
+        ref: env.GITHUB_REF || "main",
+        inputs: { job_id: job.id, kind: job.kind, publish_at: job.publish_at },
+      }),
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 800);
+      const status = Number(job.attempts || 0) + 1 >= 3 ? "failed" : "queued";
+      await env.DB.prepare(
+        "UPDATE jobs SET status=?,error=?,started_at=NULL,updated_at=? WHERE id=?"
+      ).bind(status, `GitHub dispatch failed (${response.status}): ${detail}`, new Date().toISOString(), job.id).run();
+      if (status === "failed") await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+        `Horror Studio could not start production after three attempts. Job ${job.id.slice(0,8)}.`);
+    }
+  } catch (error) {
+    const status = Number(job.attempts || 0) + 1 >= 3 ? "failed" : "queued";
+    await env.DB.prepare(
+      "UPDATE jobs SET status=?,error=?,started_at=NULL,updated_at=? WHERE id=?"
+    ).bind(status, "GitHub dispatch network error", new Date().toISOString(), job.id).run();
+  }
+}
+async function expireStuckJobs(env) {
+  const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const stuck = await env.DB.prepare(
+    "SELECT id FROM jobs WHERE status='processing' AND started_at<?"
+  ).bind(cutoff).all();
+  for (const row of stuck.results || []) {
+    await env.DB.prepare(
+      "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status='processing'"
+    ).bind("GitHub production run did not report back within two hours. Check Actions before retrying.", new Date().toISOString(), row.id).run();
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+      `Horror Studio production timed out for job ${row.id.slice(0,8)}. Check GitHub Actions before retrying.`);
+  }
+}
+async function runScheduler(env) {
+  await ensureUpcomingJobs(env);
+  await expireStuckJobs(env);
+  await dispatchNextJob(env);
+}
+async function scheduleSummary(env) {
+  const timezone = env.APP_TIMEZONE || "Africa/Lagos";
+  const longDay = Number(env.LONGFORM_WEEKDAY ?? 5);
+  const weekdays = splitTimes(env.SHORTS_PUBLISH_TIMES, "10:00,18:00").slice(0, 2);
+  const sunday = splitTimes(env.SUNDAY_SHORTS_PUBLISH_TIMES, "09:00,14:00,19:00").slice(0, 3);
+  const longTime = env.LONGFORM_PUBLISH_TIME || "17:00";
+  const names = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const lines = names.map((name, i) => i === longDay
+    ? `${name}: long-form at ${longTime} (no Shorts)`
+    : i === 6 ? `${name}: ${sunday.length} Shorts at ${sunday.join(", ")}`
+    : `${name}: ${weekdays.length} Shorts at ${weekdays.join(", ")}`);
+  return `Timezone: ${timezone}\n${lines.join("\n")}`;
+}
+async function handleTelegram(request, env) {
+  if (request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) {
+    return new Response("unauthorized", { status: 401 });
+  }
+  const update = await request.json();
+  const message = update.message || update.edited_message;
+  if (!message?.text || !message.from) return json({ ok: true });
+  if (String(message.from.id) !== String(env.TELEGRAM_ALLOWED_USER_ID)) return json({ ok: true });
+  const chatId = message.chat.id;
+  const command = message.text.trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+  if (["/start","/help"].includes(command)) {
+    await telegramSend(env, chatId,
+      "Horror Studio controls\n/status — production status\n/schedule — weekly publishing plan\n/queue — production queue\n/publish — YouTube releases\n/usage — daily image budget\n/auth — connect YouTube");
+  } else if (command === "/status") {
+    const counts = await env.DB.prepare("SELECT status,COUNT(*) AS n FROM jobs GROUP BY status").all();
+    const usage = await currentUsage(env);
+    const credentials = await env.DB.prepare("SELECT key FROM credentials WHERE key='youtube'").first();
+    const lines = (counts.results || []).map(x => `${x.status}: ${x.n}`);
+    await telegramSend(env, chatId,
+      `Horror Studio control plane online.\n${lines.join("\n") || "No jobs yet."}\nImage usage: ${usage.images}/${usage.limit} UTC today.\nYouTube: ${credentials ? "connected" : "not connected"}.`);
+  } else if (command === "/schedule") {
+    await telegramSend(env, chatId, await scheduleSummary(env));
+  } else if (command === "/queue") {
+    const rows = await env.DB.prepare(
+      "SELECT id,kind,status,publish_at,error FROM jobs WHERE status NOT IN ('scheduled') ORDER BY created_at DESC LIMIT 10"
+    ).all();
+    const lines = (rows.results || []).map(x =>
+      `${x.kind} | ${x.status} | ${x.id.slice(0,8)} | ${x.publish_at}${x.error ? "\n" + x.error.slice(0,140) : ""}`);
+    await telegramSend(env, chatId, lines.join("\n\n") || "Production queue is empty.");
+  } else if (command === "/publish") {
+    const rows = await env.DB.prepare(
+      "SELECT kind,status,publish_at,youtube_video_id,error FROM jobs WHERE status='scheduled' ORDER BY publish_at DESC LIMIT 10"
+    ).all();
+    const lines = (rows.results || []).map(x =>
+      `${x.kind} | ${x.publish_at} | ${x.youtube_video_id ? "https://youtu.be/" + x.youtube_video_id : ""}${x.error ? "\nNote: " + x.error.slice(0,120) : ""}`);
+    await telegramSend(env, chatId, lines.join("\n\n") || "No YouTube videos have been scheduled yet.");
+  } else if (command === "/usage") {
+    const usage = await currentUsage(env);
+    await telegramSend(env, chatId,
+      `Cloudflare image usage today (UTC): ${usage.images}/${usage.limit}.\nRemaining internal budget: ${Math.max(0,usage.limit-usage.images)}.\nGeneration pauses at the cap; no paid upgrade is automatic.`);
+  } else if (command === "/auth") {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.YOUTUBE_OAUTH_REDIRECT_URI) {
+      await telegramSend(env, chatId, "YouTube OAuth is not configured on the Cloudflare Worker yet.");
+    } else {
+      const state = crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO oauth_states(state,created_at) VALUES(?,?)")
+        .bind(state, Date.now()).run();
+      const params = new URLSearchParams({
+        client_id: env.GOOGLE_CLIENT_ID,
+        redirect_uri: env.YOUTUBE_OAUTH_REDIRECT_URI,
+        response_type: "code",
+        scope: YOUTUBE_SCOPE,
+        access_type: "offline",
+        prompt: "consent",
+        state,
+      });
+      await telegramSend(env, chatId,
+        `Open this Google link and approve YouTube upload access (expires in 15 minutes):\nhttps://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+    }
+  } else {
+    await telegramSend(env, chatId, "Unknown command. Send /help.");
+  }
+  return json({ ok: true });
+}
+function toBase64(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+function fromBase64(value) {
+  return Uint8Array.from(atob(value), c => c.charCodeAt(0));
+}
+async function encryptionKey(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt","decrypt"]);
+}
+async function encryptSecret(secret, plaintext) {
+  const key = await encryptionKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plaintext));
+  return { iv_b64: toBase64(iv), ciphertext_b64: toBase64(new Uint8Array(encrypted)) };
+}
+async function decryptSecret(secret, ivB64, cipherB64) {
+  const key = await encryptionKey(secret);
+  const decrypted = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(ivB64) }, key, fromBase64(cipherB64)
+  );
+  return new TextDecoder().decode(decrypted);
+}
+async function oauthCallback(request, env) {
+  const url = new URL(request.url);
+  const state = url.searchParams.get("state");
+  const code = url.searchParams.get("code");
+  const error = url.searchParams.get("error");
+  if (error) return html("Google authorization was declined. Return to Telegram and send /auth again.", 400);
+  if (!state || !code) return html("OAuth code or state is missing.", 400);
+  const saved = await env.DB.prepare("SELECT created_at FROM oauth_states WHERE state=?").bind(state).first();
+  if (!saved || Date.now() - Number(saved.created_at) > 900000) {
+    return html("This authorization link expired. Return to Telegram and send /auth again.", 400);
+  }
+  await env.DB.prepare("DELETE FROM oauth_states WHERE state=?").bind(state).run();
+  const form = new URLSearchParams({
+    code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
+    redirect_uri: env.YOUTUBE_OAUTH_REDIRECT_URI, grant_type: "authorization_code",
+  });
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form,
+  });
+  const token = await tokenResponse.json();
+  if (!tokenResponse.ok || !token.refresh_token) {
+    return html("Google did not return a refresh token. Revoke the previous consent and try /auth again.", 400);
+  }
+  token.expires_at = Date.now() + Number(token.expires_in || 3600) * 1000;
+  const encrypted = await encryptSecret(env.TOKEN_ENCRYPTION_KEY, JSON.stringify(token));
+  await env.DB.prepare(`INSERT INTO credentials(key,iv_b64,ciphertext_b64,updated_at)
+    VALUES('youtube',?,?,?) ON CONFLICT(key) DO UPDATE SET
+    iv_b64=excluded.iv_b64,ciphertext_b64=excluded.ciphertext_b64,updated_at=excluded.updated_at`)
+    .bind(encrypted.iv_b64, encrypted.ciphertext_b64, new Date().toISOString()).run();
+  await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID, "Horror Studio is now connected to YouTube.");
+  return html("YouTube authorization saved securely. Return to Telegram; Horror Studio is connected.");
+}
+async function currentUsage(env) {
+  const day = new Date().toISOString().slice(0,10);
+  const row = await env.DB.prepare("SELECT images FROM image_usage WHERE utc_day=?").bind(day).first();
+  return { utc_day: day, images: Number(row?.images || 0), limit: Number(env.DAILY_IMAGE_LIMIT || 80) };
+}
+async function reserveUsage(request, env) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json();
+  const limit = Math.max(1, Math.min(200, Number(body.limit || env.DAILY_IMAGE_LIMIT || 80)));
+  const day = new Date().toISOString().slice(0,10);
+  const stamp = new Date().toISOString();
+  const row = await env.DB.prepare(`INSERT INTO image_usage(utc_day,images,updated_at)
+    VALUES(?,1,?) ON CONFLICT(utc_day) DO UPDATE SET
+    images=images+1,updated_at=excluded.updated_at
+    WHERE image_usage.images < ? RETURNING images`)
+    .bind(day, stamp, limit).first();
+  if (!row) return json({ error: "daily_image_budget_exhausted", utc_day: day, limit }, 429);
+  return json({ utc_day: day, used: Number(row.images), limit, remaining: limit - Number(row.images) });
+}
+async function youtubeToken(request, env) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const row = await env.DB.prepare("SELECT iv_b64,ciphertext_b64 FROM credentials WHERE key='youtube'").first();
+  if (!row) return json({ error: "youtube_not_connected" }, 404);
+  let token = JSON.parse(await decryptSecret(env.TOKEN_ENCRYPTION_KEY, row.iv_b64, row.ciphertext_b64));
+  if (Number(token.expires_at || 0) < Date.now() + 60000) {
+    const form = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
+      refresh_token: token.refresh_token, grant_type: "refresh_token",
+    });
+    const response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form,
+    });
+    const refreshed = await response.json();
+    if (!response.ok) return json({ error: "youtube_token_refresh_failed" }, 502);
+    token.access_token = refreshed.access_token;
+    token.expires_at = Date.now() + Number(refreshed.expires_in || 3600) * 1000;
+    if (refreshed.refresh_token) token.refresh_token = refreshed.refresh_token;
+    const encrypted = await encryptSecret(env.TOKEN_ENCRYPTION_KEY, JSON.stringify(token));
+    await env.DB.prepare("UPDATE credentials SET iv_b64=?,ciphertext_b64=?,updated_at=? WHERE key='youtube'")
+      .bind(encrypted.iv_b64, encrypted.ciphertext_b64, new Date().toISOString()).run();
+  }
+  return json({
+    token: token.access_token,
+    refresh_token: token.refresh_token,
+    token_uri: "https://oauth2.googleapis.com/token",
+    client_id: env.GOOGLE_CLIENT_ID,
+    client_secret: env.GOOGLE_CLIENT_SECRET,
+    scopes: [YOUTUBE_SCOPE],
+    expiry: new Date(token.expires_at).toISOString(),
+  });
+}
+async function completeJob(request, env, jobId) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json();
+  const stamp = new Date().toISOString();
+  if (body.status === "scheduled" && body.youtube_video_id) {
+    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,updated_at=? WHERE id=?")
+      .bind(body.youtube_video_id, body.warning || null, stamp, jobId).run();
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+      `Horror Studio video scheduled: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "as scheduled"}${body.warning ? "\nNote: " + body.warning.slice(0,700) : ""}`);
+  } else {
+    await env.DB.prepare("UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=?")
+      .bind(String(body.error || "Production failed").slice(0,2000), stamp, jobId).run();
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+      `Horror Studio production failed for job ${String(jobId).slice(0,8)}.\n${String(body.error || "Unknown error").slice(0,1000)}`);
+  }
+  await dispatchNextJob(env);
+  return json({ ok: true });
+}
+async function setTelegramWebhook(request, env) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const origin = new URL(request.url).origin;
+  const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setWebhook`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      url: `${origin}/telegram/webhook`,
+      secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+      allowed_updates: ["message"],
+    }),
+  });
+  return new Response(await response.text(), { status: response.status, headers: { "content-type": "application/json" } });
+}
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "horror-studio-control-plane" });
+    if (url.pathname === "/telegram/webhook" && request.method === "POST") return handleTelegram(request, env);
+    if (url.pathname === "/oauth/youtube/callback" && request.method === "GET") return oauthCallback(request, env);
+    if (url.pathname === "/internal/usage/reserve" && request.method === "POST") return reserveUsage(request, env);
+    if (url.pathname === "/internal/youtube-token" && request.method === "GET") return youtubeToken(request, env);
+    if (url.pathname === "/internal/telegram/set-webhook" && request.method === "POST") return setTelegramWebhook(request, env);
+    const match = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/complete$/);
+    if (match && request.method === "POST") return completeJob(request, env, match[1]);
+    return json({ error: "not_found" }, 404);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runScheduler(env));
+  },
+};
