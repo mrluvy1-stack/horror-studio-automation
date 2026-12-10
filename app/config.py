@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./horror_studio.db"
     telegram_bot_token: str = ""
     telegram_allowed_user_id: str = ""
+    admin_api_token: str = ""
     gemini_api_key: str = ""
     youtube_client_secrets_file: str = "/secrets/youtube-client-secret.json"
     youtube_token_file: str = "/data/youtube-token.json"
