@@ -27,9 +27,9 @@ def validate_storyboard(data: dict, kind: str) -> dict:
     visual_style = str(data.get("visual_style") or "cinematic illustrated horror, realistic painterly detail, restrained color palette, dramatic shadows").strip()
     character_bible = str(data.get("character_bible") or "Keep every recurring character's face, age, clothing and silhouette consistent.").strip()
     setting_bible = str(data.get("setting_bible") or "Keep architecture, geography, weather and key props consistent between adjacent scenes.").strip()
-    data["visual_style"] = visual_style[:500]
-    data["character_bible"] = character_bible[:1000]
-    data["setting_bible"] = setting_bible[:1000]
+    data["visual_style"] = visual_style[:250]
+    data["character_bible"] = character_bible[:300]
+    data["setting_bible"] = setting_bible[:300]
 
     tags = data.get("tags")
     if not isinstance(tags, list) or not all(isinstance(x, str) and x.strip() for x in tags):
