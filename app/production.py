@@ -41,9 +41,11 @@ class ProductionPipeline:
             story = self.story_provider.generate_script(prompt, kind=kind)
         story = validate_storyboard(story, kind)
         if not story_file.is_file():
-            story_file.write_text(
+            temporary_story = story_file.with_suffix(".json.tmp")
+            temporary_story.write_text(
                 json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8"
             )
+            temporary_story.replace(story_file)
 
         scenes = []
         subtitle_entries = []
