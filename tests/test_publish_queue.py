@@ -45,3 +45,12 @@ def test_publication_success_records_youtube_id(tmp_path, monkeypatch):
     pq.complete_publication(item["id"], "yt123")
     assert pq.list_publications()[0]["youtube_video_id"] == "yt123"
     assert pq.list_publications()[0]["status"] == "published"
+
+def test_claim_next_publication_can_upload_ahead_of_publish_time(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    item = pq.enqueue_publication("ahead", "short", {}, "/tmp/a.mp4",
+                                  "2099-12-11T10:00:00Z")
+    claimed = pq.claim_next_publication()
+    assert claimed["id"] == item["id"]
+    assert claimed["status"] == "publishing"
