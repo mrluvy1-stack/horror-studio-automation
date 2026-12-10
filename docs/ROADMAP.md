@@ -30,7 +30,7 @@
 - [x] Implement scheduled uploader for ready jobs only; upload ahead and set YouTube publishAt
 - [x] Telegram commands: status, schedule, production queue, publication queue, usage, and YouTube authorization
 - [x] Push Telegram alerts for permanent production/publication failures and scheduled YouTube uploads
-- [ ] Detailed live progress percentages during rendering
+- [x] Per-scene production progress stored in D1 and displayed by Telegram /queue
 - [x] Implement UTC-day image usage tracking, 80-image default cap, and Telegram /usage command
 - [x] Integrate Gemini story generation and local Piper narration with an approved voice
 - [x] Add protected browser-based YouTube OAuth start/callback with expiring state validation
