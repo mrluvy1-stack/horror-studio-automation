@@ -1,0 +1,77 @@
+import json
+import pytest
+from app.story import GeminiStoryProvider, StoryGenerationError, validate_storyboard
+
+
+def sample(count=10):
+    return {
+        "title": "The Door Beneath",
+        "description": "A chilling mystery.",
+        "tags": ["horror", "#mystery"],
+        "scenes": [
+            {"narration": f"Scene {i}.", "image_prompt": f"Dark hallway, frame {i}.", "duration": 5}
+            for i in range(count)
+        ],
+    }
+
+
+def test_validate_short_story_normalizes_fields():
+    result = validate_storyboard(sample(), "short")
+    assert result["kind"] == "short"
+    assert result["tags"] == ["horror", "mystery"]
+    assert len(result["scenes"]) == 10
+
+
+def test_short_requires_minimum_scene_count():
+    with pytest.raises(StoryGenerationError, match="10 to 15"):
+        validate_storyboard(sample(9), "short")
+
+
+def test_longform_requires_40_to_60_scenes():
+    with pytest.raises(StoryGenerationError, match="40 to 60"):
+        validate_storyboard(sample(15), "longform")
+
+
+def test_rejects_empty_narration_and_invalid_duration():
+    data = sample()
+    data["scenes"][0]["narration"] = " "
+    with pytest.raises(StoryGenerationError, match="no narration"):
+        validate_storyboard(data, "short")
+    data = sample()
+    data["scenes"][0]["duration"] = 90
+    with pytest.raises(StoryGenerationError, match="duration"):
+        validate_storyboard(data, "short")
+
+
+def test_generate_script_calls_gemini_and_validates(monkeypatch):
+    data = sample()
+    response = {"candidates": [{"content": {"parts": [{"text": json.dumps(data)}]}}]}
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(response).encode()
+    def fake_urlopen(request, timeout):
+        assert request.get_header("X-goog-api-key") == "secret"
+        body = json.loads(request.data)
+        assert body["generationConfig"]["responseMimeType"] == "application/json"
+        assert "10 to 15" in body["contents"][0]["parts"][0]["text"]
+        return FakeResponse()
+    monkeypatch.setattr("app.story.urlopen", fake_urlopen)
+    result = GeminiStoryProvider(api_key="secret").generate_script("haunted house")
+    assert result["title"] == "The Door Beneath"
+
+
+def test_missing_key_fails_closed():
+    with pytest.raises(StoryGenerationError, match="GEMINI_API_KEY"):
+        GeminiStoryProvider(api_key="").generate_script("idea")
+
+
+def test_malformed_model_output_is_rejected(monkeypatch):
+    response = {"candidates": [{"content": {"parts": [{"text": "not json"}]}}]}
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(response).encode()
+    monkeypatch.setattr("app.story.urlopen", lambda *a, **k: FakeResponse())
+    with pytest.raises(StoryGenerationError, match="valid JSON"):
+        GeminiStoryProvider(api_key="secret").generate_script("idea")
