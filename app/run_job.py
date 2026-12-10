@@ -92,18 +92,18 @@ def _preview_story(kind: str) -> dict:
     """Deterministic preview storyboard so rendering can be tested before API/OAuth setup."""
     if kind == "short":
         beats = [
-            ("At 3:17 every morning, the old house rang its doorbell.", "A deserted Victorian house at night, rain on the porch, one warm doorbell light"),
-            ("Mara lived alone. She never answered.", "A frightened young woman watching the front door from a dark staircase"),
-            ("Then one night, the bell rang from inside her bedroom.", "A vintage bedroom door with a glowing brass bell mounted beside it"),
-            ("Her phone showed a visitor standing behind her.", "Phone screen reflected in a mirror, shadowy figure behind a woman"),
-            ("She turned. The room was empty.", "Empty bedroom, curtains moving in a cold breeze, moonlight"),
-            ("The bell rang again. This time, from the wardrobe.", "Tall antique wardrobe slightly open in a dark bedroom"),
-            ("A whisper came through the wood: 'You can let me out now.'", "Close view of wardrobe wood grain, thin pale fingers beneath the door"),
-            ("Mara ran downstairs and opened the front door.", "Woman fleeing down a staircase toward a rain-soaked front entrance"),
-            ("Outside stood Mara, soaked, smiling, and holding the house key.", "Doppelganger woman on the porch in rain, unsettling calm smile"),
-            ("Behind her, the bedroom bell began to ring again.", "Dark upstairs window with a tiny glowing bell, ominous night fog"),
+            ("Every night at 3:17, a bell rang inside Mara's locked bedroom.", "Rainy Victorian house at night, close view of an old brass bell beside a locked bedroom door"),
+            ("She blamed the little brass key hanging by her front door. It never moved.", "Small antique brass key hanging alone on a hook beside the front door"),
+            ("One night, she tied a red thread around the key to prove nobody touched it.", "Woman tying a thin red thread around an antique key on a wall hook"),
+            ("At 3:17, the bell rang. The red thread was still tied—but the key was gone.", "Empty wall hook with a cut red thread dangling, dark hallway"),
+            ("A whisper came from inside the bedroom: 'You found me.'", "Closed bedroom door in darkness, faint light beneath it"),
+            ("Mara opened it. The room was empty, except for wet footprints leading to her mirror.", "Empty old bedroom with wet footprints ending at a tall antique mirror"),
+            ("In the glass, her reflection held the missing key—and smiled before she did.", "Antique mirror showing a smiling reflection holding a brass key while real woman looks terrified"),
+            ("She remembered the clue: the bell had always rung from the side of the mirror.", "Close-up of tiny brass bell mounted on the mirror frame, matching the opening bell"),
+            ("Mara smashed the mirror. The bell stopped, and the reflection vanished.", "Cracked shattered mirror on floor, brass bell fallen silent, dawn light entering"),
+            ("Safe at last, she checked the front door. The red thread was tied around the key again—from the inside.", "Front door hook with brass key and red thread neatly retied, ominous shadow behind it"),
         ]
-        duration = 5
+        duration = 4.5
     else:
         beats = [
             (f"The night the town lost its shadows, scene {i} began.", f"Cinematic illustrated supernatural horror scene {i}, abandoned coastal town, storm clouds, consistent visual style")
@@ -111,8 +111,8 @@ def _preview_story(kind: str) -> dict:
         ]
         duration = 10
     return {
-        "title": "The Bell Inside the House — Horror Studio Preview",
-        "description": "A short illustrated horror preview created to test the Horror Studio production pipeline.",
+        "title": "The Key That Rang at 3:17 — Horror Studio Preview",
+        "description": "A complete short horror story with a hidden clue that changes what you notice on a second watch.",
         "tags": ["horror", "short horror", "supernatural", "Horror Studio"],
         "visual_style": "cinematic illustrated horror, painterly realism, deep shadows, restrained cold palette",
         "character_bible": "Mara is a young adult woman with shoulder-length dark hair and a faded blue sweater; keep her appearance consistent.",
