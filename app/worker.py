@@ -8,6 +8,7 @@ from pathlib import Path
 from app.config import settings
 from app.queue import initialize, claim_next, complete, fail, defer, recover_interrupted
 from app.usage import DailyImageBudgetExceeded
+from app.notifications import send_telegram_message
 from app.publish_queue import initialize_publish_queue, enqueue_publication
 from app.auto_queue import fill_production_queue
 from app.story import GeminiStoryProvider
@@ -65,9 +66,17 @@ async def run_worker():
             ).isoformat()
             log.warning("Deferring job %s until the UTC image quota resets: %s", job["id"], exc)
             defer(job["id"], str(exc), retry_at)
+            send_telegram_message(
+                f"Horror Studio paused production for {job['id'][:8]} because the daily image budget is used. "
+                f"It will resume after {retry_at} UTC."
+            )
         except Exception as exc:
             log.exception("Job %s failed", job["id"])
-            fail(job["id"], str(exc))
+            status = fail(job["id"], str(exc))
+            if status == "failed":
+                send_telegram_message(
+                    f"Horror Studio production failed after its retries. Job: {job['id']}\n{str(exc)[:1200]}"
+                )
 
 
 if __name__ == "__main__":
