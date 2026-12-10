@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 import pytest
 
-from app.render import render_storyboard
+from app.render import render_storyboard, render_thumbnail, probe_media
 from app.sound_design import (
     generate_horror_ambience, generate_scene_sfx, mix_narration_with_sfx,
 )
@@ -35,6 +35,11 @@ def test_real_ffmpeg_render_includes_video_voice_subtitles_and_ambience(tmp_path
     generate_horror_ambience(30, ambience)
     generate_scene_sfx("distant rain and dripping water", 2, sfx)
     mix_narration_with_sfx(voice, sfx, mixed_voice)
+    thumbnail = tmp_path / "thumbnail.jpg"
+    render_thumbnail(image, "The Door Beneath", thumbnail)
+    thumbnail_info = probe_media(thumbnail)
+    thumb_stream = next(s for s in thumbnail_info["streams"] if s.get("codec_type") == "video")
+    assert (thumb_stream["width"], thumb_stream["height"]) == (1280, 720)
     result = render_storyboard(
         [{"image": str(image), "audio": str(mixed_voice), "duration": 2}],
         output, aspect="vertical", music=ambience, subtitles=captions,
