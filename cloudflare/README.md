@@ -65,5 +65,5 @@ The workflow is dispatched by the Worker with a job ID, content type, and schedu
 - The Worker never enables paid Cloudflare products or upgrades an account.
 - The D1 image counter reserves each image request atomically and pauses at the daily cap.
 - The GitHub runner is temporary; video assets are removed only after YouTube returns a video ID. The story metadata is retained in the runner workspace only for the duration of the run unless explicitly uploaded as an artifact.
-- A production run that does not report back within two hours is marked failed for manual inspection; it is not automatically re-dispatched because the YouTube upload might already have succeeded.
+- A production run that does not report back within three hours is marked failed for manual inspection; it is not automatically re-dispatched because the YouTube upload might already have succeeded.
 - Cloudflare Worker/D1 free-plan quotas and GitHub Actions included minutes still apply. Private-repository Actions usage must be monitored after the repository is made private.
