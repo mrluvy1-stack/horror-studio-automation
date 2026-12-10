@@ -88,7 +88,44 @@ def report_job(job_id: str, status: str, *, video_id: str | None = None,
     return _worker_request(f"/internal/jobs/{job_id}/complete", "POST", payload)
 
 
-def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> dict:
+def _preview_story(kind: str) -> dict:
+    """Deterministic preview storyboard so rendering can be tested before API/OAuth setup."""
+    if kind == "short":
+        beats = [
+            ("At 3:17 every morning, the old house rang its doorbell.", "A deserted Victorian house at night, rain on the porch, one warm doorbell light"),
+            ("Mara lived alone. She never answered.", "A frightened young woman watching the front door from a dark staircase"),
+            ("Then one night, the bell rang from inside her bedroom.", "A vintage bedroom door with a glowing brass bell mounted beside it"),
+            ("Her phone showed a visitor standing behind her.", "Phone screen reflected in a mirror, shadowy figure behind a woman"),
+            ("She turned. The room was empty.", "Empty bedroom, curtains moving in a cold breeze, moonlight"),
+            ("The bell rang again. This time, from the wardrobe.", "Tall antique wardrobe slightly open in a dark bedroom"),
+            ("A whisper came through the wood: 'You can let me out now.'", "Close view of wardrobe wood grain, thin pale fingers beneath the door"),
+            ("Mara ran downstairs and opened the front door.", "Woman fleeing down a staircase toward a rain-soaked front entrance"),
+            ("Outside stood Mara, soaked, smiling, and holding the house key.", "Doppelganger woman on the porch in rain, unsettling calm smile"),
+            ("Behind her, the bedroom bell began to ring again.", "Dark upstairs window with a tiny glowing bell, ominous night fog"),
+        ]
+        duration = 5
+    else:
+        beats = [
+            (f"The night the town lost its shadows, scene {i} began.", f"Cinematic illustrated supernatural horror scene {i}, abandoned coastal town, storm clouds, consistent visual style")
+            for i in range(1, 51)
+        ]
+        duration = 10
+    return {
+        "title": "The Bell Inside the House — Horror Studio Preview",
+        "description": "A short illustrated horror preview created to test the Horror Studio production pipeline.",
+        "tags": ["horror", "short horror", "supernatural", "Horror Studio"],
+        "visual_style": "cinematic illustrated horror, painterly realism, deep shadows, restrained cold palette",
+        "character_bible": "Mara is a young adult woman with shoulder-length dark hair and a faded blue sweater; keep her appearance consistent.",
+        "setting_bible": "An old Victorian house during a rainy night; keep the layout and weather consistent.",
+        "scenes": [
+            {"narration": narration, "image_prompt": image_prompt, "duration": duration,
+             "sound_effect_prompt": "rain on old windows, distant wind, low unsettling room tone"}
+            for narration, image_prompt in beats
+        ],
+    }
+
+
+def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_only: bool = False) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", job_id):
         raise ValueError("Invalid job ID.")
     if kind not in {"short", "longform"}:
@@ -113,9 +150,13 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> di
     uploaded_video_id = None
     story = None
     try:
-        token_path = fetch_youtube_credentials()
-        # Validate owner consent before spending image-generation budget.
-        build_authorized_client(str(token_path))
+        if test_only:
+            (workspace / "story.json").write_text(json.dumps(_preview_story(kind), ensure_ascii=False, indent=2), encoding="utf-8")
+            token_path = None
+        else:
+            token_path = fetch_youtube_credentials()
+            # Validate owner consent before spending image-generation budget.
+            build_authorized_client(str(token_path))
 
         pipeline = ProductionPipeline(
             GeminiStoryProvider(),
@@ -133,6 +174,9 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> di
         ))
         story_path = workspace / "story.json"
         story = json.loads(story_path.read_text(encoding="utf-8"))
+        if test_only:
+            log.info("Preview video rendered successfully: %s", video_path)
+            return {"job_id": job_id, "preview_video": str(video_path), "title": story["title"]}
         thumbnail = workspace / "thumbnail.jpg"
         youtube = build_authorized_client(str(token_path))
         result = upload_video(
@@ -199,8 +243,9 @@ def main():
     parser.add_argument("--kind", required=True, choices=("short", "longform"))
     parser.add_argument("--publish-at", required=True)
     parser.add_argument("--prompt", default="")
+    parser.add_argument("--test-only", action="store_true", help="Render a preview without YouTube OAuth or upload")
     args = parser.parse_args()
-    result = execute_job(args.job_id, args.kind, args.publish_at, args.prompt)
+    result = execute_job(args.job_id, args.kind, args.publish_at, args.prompt, test_only=args.test_only)
     print(json.dumps(result))
 
 
