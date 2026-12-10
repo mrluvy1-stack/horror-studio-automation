@@ -69,9 +69,9 @@ class PiperVoiceProvider:
         temporary_target.unlink(missing_ok=True)
         self._run([
             sys.executable, "-m", "piper_tts",
-            "--model", self.voice_id,
+            "-m", self.voice_id,
             "--data-dir", str(self.data_dir),
-            "--output-file", str(temporary_target),
+            "-f", str(temporary_target),
             "--", text,
         ], timeout=self.timeout)
         if not temporary_target.is_file() or temporary_target.stat().st_size == 0:
