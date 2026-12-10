@@ -28,7 +28,9 @@
 - [ ] Telegram dashboard: queue progress, failures, upload receipts
 - [ ] Implement daily image usage monitoring / budget guard
 - [x] Integrate Gemini story generation and local Piper narration with an approved voice
-- [ ] Complete YouTube OAuth from owner's Google account
+- [x] Add protected browser-based YouTube OAuth start/callback with expiring state validation
+- [x] Add Telegram /auth command to launch owner consent
+- [ ] Complete YouTube OAuth from owner's Google account and verify refresh token
 - [ ] Deploy on persistent compute with FFmpeg and durable storage
 - [ ] End-to-end test private upload and scheduled publication
 - [ ] Make repository private when project is ready
