@@ -3,6 +3,7 @@
 OAuth must be completed by the channel owner. Never commit OAuth credentials.
 """
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -12,18 +13,35 @@ from app.storage import cleanup_after_verified_upload
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
-def authorize(client_secrets: str, token_file: str):
+def build_authorized_client(token_file: str):
+    """Load and refresh an existing owner-authorized token; never opens an interactive prompt."""
     token = Path(token_file)
-    creds = None
-    if token.exists():
-        from google.oauth2.credentials import Credentials
-        creds = Credentials.from_authorized_user_file(str(token), SCOPES)
-    if not creds or not creds.valid:
-        flow = InstalledAppFlow.from_client_secrets_file(client_secrets, SCOPES)
-        creds = flow.run_console()
-        token.parent.mkdir(parents=True, exist_ok=True)
+    if not token.is_file():
+        raise RuntimeError("YouTube OAuth token is missing; complete owner authorization first.")
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request as GoogleAuthRequest
+    creds = Credentials.from_authorized_user_file(str(token), SCOPES)
+    if creds.expired and creds.refresh_token:
+        creds.refresh(GoogleAuthRequest())
         token.write_text(creds.to_json())
         token.chmod(0o600)
+    if not creds.valid:
+        raise RuntimeError("YouTube OAuth token is invalid or expired; reauthorize the channel.")
+    return build("youtube", "v3", credentials=creds)
+
+
+def authorize(client_secrets: str, token_file: str):
+    token = Path(token_file)
+    if token.exists():
+        try:
+            return build_authorized_client(str(token))
+        except Exception:
+            pass
+    flow = InstalledAppFlow.from_client_secrets_file(client_secrets, SCOPES)
+    creds = flow.run_console()
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text(creds.to_json())
+    token.chmod(0o600)
     return build("youtube", "v3", credentials=creds)
 
 
@@ -49,6 +67,12 @@ def upload_video(
     if publish_at:
         if privacy != "private":
             raise ValueError("Scheduled YouTube uploads must initially be private.")
+        scheduled = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+        if scheduled.tzinfo is None or scheduled.utcoffset() is None:
+            raise ValueError("Scheduled publication time must include a timezone.")
+        if scheduled <= datetime.now(timezone.utc) + timedelta(minutes=15):
+            raise ValueError("YouTube scheduled publication must be at least 15 minutes in the future.")
+        publish_at = scheduled.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         status = {
             "privacyStatus": "private",
             "publishAt": publish_at,
@@ -69,7 +93,7 @@ def upload_video(
         },
         "status": status,
     }
-    media = MediaFileUpload(video_path, chunksize=-1, resumable=True)
+    media = MediaFileUpload(video_path, chunksize=8 * 1024 * 1024, resumable=True)
     result = youtube.videos().insert(
         part="snippet,status", body=body, media_body=media
     ).execute()
@@ -87,6 +111,6 @@ def upload_video(
     if cleanup:
         if not workspace:
             raise ValueError("workspace is required when cleanup=True.")
-        cleanup_after_verified_upload(workspace, result)
+        cleanup_after_verified_upload(workspace, result, keep=("story.json",))
 
     return result
