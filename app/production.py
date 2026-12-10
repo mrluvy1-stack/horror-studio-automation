@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.render import probe_media, render_storyboard
 from app.story import validate_storyboard
+from app.sound_design import generate_horror_ambience
 
 
 class ProductionError(RuntimeError):
@@ -72,7 +73,12 @@ class ProductionPipeline:
         )
         output_path = workspace / "final.mp4"
         aspect = "vertical" if kind == "short" else "horizontal"
-        self.renderer(scenes, output_path, aspect=aspect, subtitles=subtitle_path)
+        ambience_path = workspace / "horror-ambience.wav"
+        generate_horror_ambience(elapsed, ambience_path)
+        self.renderer(
+            scenes, output_path, aspect=aspect,
+            music=ambience_path, subtitles=subtitle_path,
+        )
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise ProductionError("Renderer did not produce a non-empty final video.")
         return str(output_path)
