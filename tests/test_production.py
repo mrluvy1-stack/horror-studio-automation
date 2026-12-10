@@ -48,7 +48,11 @@ def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
                         lambda prompt, duration, output: (Path(output).write_bytes(b"sfx") or str(output)))
     monkeypatch.setattr("app.production.mix_narration_with_sfx",
                         lambda voice, sfx, output: (Path(output).write_bytes(b"mixed") or str(output)))
-    pipeline = ProductionPipeline(FakeStory(), FakeImage(), FakeVoice(), renderer=fake_render)
+    progress = []
+    pipeline = ProductionPipeline(
+        FakeStory(), FakeImage(), FakeVoice(), renderer=fake_render,
+        progress_callback=lambda percent, message: progress.append((percent, message)),
+    )
     output = pipeline.produce({"kind": "short", "payload": {"prompt": "haunted school"}}, tmp_path)
     assert Path(output).read_bytes() == b"rendered-video"
     assert len(calls["scenes"]) == 10
@@ -58,6 +62,9 @@ def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
     assert calls["scenes"][0]["duration"] == 5.0
     assert "Whisper 0" in calls["subtitles"]
     assert json.loads((tmp_path / "story.json").read_text())["title"] == "The Whisper"
+    assert progress[0][0] == 3
+    assert progress[-1][0] == 100
+    assert any("Scene 10/10" in message for _, message in progress)
 
 
 def test_pipeline_rejects_missing_voice_assets(tmp_path, monkeypatch):
