@@ -110,3 +110,34 @@ def test_pipeline_resumes_existing_story_images_and_audio(tmp_path, monkeypatch)
                                    NoRegenerationVoice(), renderer=fake_render)
     result = pipeline.produce({"kind": "short", "payload": {}}, tmp_path)
     assert Path(result).read_bytes() == b"rendered"
+
+
+
+def test_pipeline_uses_one_narrator_even_for_legacy_voice_segments(tmp_path, monkeypatch):
+    story = FakeStory().generate_script("old story", kind="short")
+    story["scenes"][0]["voice_segments"] = [
+        {"text": "Whisper 0", "voice": "creature"}
+    ]
+    (tmp_path / "story.json").write_text(json.dumps(story), encoding="utf-8")
+
+    class RecordingVoice:
+        def __init__(self):
+            self.calls = []
+        def synthesize(self, text, destination, **kwargs):
+            self.calls.append((text, kwargs))
+            Path(destination).write_bytes(b"fake-audio")
+
+    voice = RecordingVoice()
+    monkeypatch.setattr("app.production.probe_media", lambda p: {"format": {"duration": 2.5}})
+    monkeypatch.setattr("app.production.generate_scene_sfx",
+                        lambda prompt, duration, output: (Path(output).write_bytes(b"sfx") or str(output)))
+    monkeypatch.setattr("app.production.mix_narration_with_sfx",
+                        lambda narration, sfx, output: (Path(output).write_bytes(b"mixed") or str(output)))
+    monkeypatch.setattr("app.production.generate_horror_ambience",
+                        lambda duration, output: (Path(output).write_bytes(b"ambience") or str(output)))
+    def render(scenes, output, **kwargs):
+        Path(output).write_bytes(b"video")
+    pipeline = ProductionPipeline(FakeStory(), FakeImage(), voice, renderer=render)
+    pipeline.produce({"kind": "short", "payload": {}}, tmp_path)
+    assert len(voice.calls) == 10
+    assert voice.calls[0] == ("Whisper 0", {})
