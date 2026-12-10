@@ -345,15 +345,30 @@ async function youtubeToken(request, env) {
     expiry: new Date(token.expires_at).toISOString(),
   });
 }
+async function markJobUploaded(request, env, jobId) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json();
+  if (!body.youtube_video_id) return json({ error: "youtube_video_id_required" }, 400);
+  const stamp = new Date().toISOString();
+  await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,started_at=NULL,error=NULL,updated_at=? WHERE id=?")
+    .bind(body.youtube_video_id, stamp, jobId).run();
+  await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+    `Horror Studio video accepted by YouTube: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "scheduled"}`);
+  await dispatchNextJob(env);
+  return json({ ok: true });
+}
 async function completeJob(request, env, jobId) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
   const stamp = new Date().toISOString();
   if (body.status === "scheduled" && body.youtube_video_id) {
-    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,updated_at=? WHERE id=?")
+    const existing = await env.DB.prepare("SELECT status FROM jobs WHERE id=?").bind(jobId).first();
+    await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
       .bind(body.youtube_video_id, body.warning || null, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
-    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
-      `Horror Studio video scheduled: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "as scheduled"}${body.warning ? "\nNote: " + body.warning.slice(0,700) : ""}`);
+    if (existing?.status !== "scheduled") {
+      await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+        `Horror Studio video scheduled: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "as scheduled"}${body.warning ? "\nNote: " + body.warning.slice(0,700) : ""}`);
+    }
   } else {
     await env.DB.prepare("UPDATE jobs SET status='failed',error=?,story_json=?,updated_at=? WHERE id=?")
       .bind(String(body.error || "Production failed").slice(0,2000), body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
@@ -391,6 +406,8 @@ export default {
     if (url.pathname === "/internal/telegram/set-webhook" && request.method === "POST") return setTelegramWebhook(request, env);
     const match = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/complete$/);
     if (match && request.method === "POST") return completeJob(request, env, match[1]);
+    const uploadedMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/uploaded$/);
+    if (uploadedMatch && request.method === "POST") return markJobUploaded(request, env, uploadedMatch[1]);
     return json({ error: "not_found" }, 404);
   },
   async scheduled(event, env, ctx) {
