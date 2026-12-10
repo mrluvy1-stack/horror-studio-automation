@@ -1,32 +1,58 @@
 # Horror Studio Automation
 
-Telegram-controlled production backend for Horror Studio.
+Telegram-controlled production and publishing system for the Horror Studio YouTube channel.
 
 ## Honest status
-The repository now contains a connected story → image → local narration → FFmpeg rendering pipeline and separate production/publication queues. It is still not deployed or end-to-end verified: credentials, a persistent host, YouTube OAuth, scheduled uploader execution, and live provider tests remain outstanding. Never commit secrets.
+The repository now contains the production pipeline, Cloudflare D1/Worker control-plane source, a GitHub Actions one-shot production workflow, and a separate Docker Compose alternative. The Worker and production workflow are **not deployed or end-to-end tested**. Live Gemini generation, Cloudflare image inference, Google OAuth, and a real YouTube scheduled upload still require owner credentials and a deployment. CI tests do not prove those external integrations work. Never commit secrets.
 
-## Design
-FastAPI health/schedule API; Telegram control bot; SQLite ledger; FFmpeg image/narration assembly; Gemini story generation; Cloudflare image generation; local Piper voice; separate production and publication queues; dedicated scheduled YouTube publisher service.
+## Architecture
+The recommended no-paid-container path is Cloudflare Workers + D1 for Telegram, scheduling, durable job state, encrypted YouTube OAuth, and the daily image budget. The Worker dispatches a temporary GitHub Actions runner for each production job; the runner uses Piper and FFmpeg, uploads to YouTube with a future private `publishAt` time, and reports the YouTube ID back to D1. This avoids running FFmpeg inside a Worker or paying for Cloudflare Containers. See [Cloudflare setup](cloudflare/README.md).
+
+The repository also retains a Docker Compose path with FastAPI, Telegram polling, SQLite queues, a Python worker, and a scheduled YouTube publisher. That path requires a persistent container host and storage; it is not the preferred no-paid-host design.
 
 ## Image generation
-The image adapter uses Cloudflare Workers AI REST API with `@cf/black-forest-labs/flux-1-schnell`. Configure `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` privately in the deployment environment. The adapter saves generated image bytes and fails closed on API errors. It enforces a default internal cap of 80 generated images per UTC day. When the cap is reached, a partially completed job is paused until the next UTC reset and resumes from its saved script, images, and narration rather than starting over. Usage is visible through Telegram `/usage` and the protected API `/usage` endpoint. Cloudflare's free Workers AI allocation is 10,000 Neurons/day; FLUX pricing varies by image tiles and inference steps, so this cap is deliberately conservative and cannot account for other AI usage on the same Cloudflare account. The adapter defaults to 4 steps. Check the [current pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) and dashboard before changing the cap.
+The image adapter uses Cloudflare Workers AI `@cf/black-forest-labs/flux-1-schnell` with the model's documented `steps` parameter (default 4). The internal budget is 80 images per UTC day. When the Cloudflare Worker is configured, reservations are atomic in D1 and shared across GitHub Actions runs; the local Docker path uses its persistent SQLite database. Jobs pause at the daily cap and resume after UTC reset if enough time remains before their scheduled release. A slot that would be too late is skipped rather than published late. The Worker never enables billing or upgrades a Cloudflare plan.
 
-## Story and narration
-The Gemini adapter creates a JSON storyboard and validates the requested scene count before production. Configure `GEMINI_API_KEY` and, if needed, `GEMINI_MODEL`. The default model ID is configurable.
+Cloudflare documents a 10,000-Neuron daily free allocation; actual image cost depends on output tiles and inference steps. The 80-image cap is a conservative internal guard, not a guarantee that the entire Cloudflare account has no other AI usage. Check [current Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) and the account dashboard.
 
-Narration uses local Piper TTS, not a paid per-character speech API. The worker downloads the configured voice once into `PIPER_DATA_DIR` (default `/data/voices`). The default `en_US-john-medium` voice is listed by Piper's [commercial-use guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/COMMERCIAL_USE.md) as public-domain; retain the actual downloaded voice's `MODEL_CARD` and verify its training chain. Piper engine licensing is GPL-3.0-or-later. This is a practical free starting voice, not a claim of studio-quality acting. Voice files download automatically the first time the worker needs narration.
+## Story, narration, and sound
+Gemini creates a JSON storyboard with scene narration, image prompts, and sound-effect cues. The pipeline validates scene count and duration, reuses saved story/assets on local retries, and creates consistent image-based horror sequences with camera movement and captions.
 
-The production pipeline retains scripts and generated assets on failure. It renders vertical Shorts and horizontal long-form videos with captions, pan/zoom movement, an original procedural low-frequency horror ambience bed, and subtle per-scene procedural effects selected from the scene sound prompt (for example wind, rain, heartbeat, impact, or metallic creak). These are synthesized textures, not a licensed Foley library, realistic sampled effects, or a full orchestral score. Long-form videos also receive a generated 1280×720 title thumbnail, which is uploaded before temporary assets are removed. These are cinematic illustrated videos, not AI-generated live-action footage.
+Narration uses local Piper TTS, not a paid per-character speech API. The default `en_US-john-medium` voice is listed in Piper's [commercial-use guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/COMMERCIAL_USE.md) as public-domain; retain its downloaded `MODEL_CARD` and verify the training chain. Piper engine licensing is GPL-3.0-or-later. This is a free starting voice, not a claim of studio-quality character acting.
 
-## Schedule policy
-- Monday-Saturday: two Shorts/day.
+FFmpeg assembles vertical Shorts and horizontal long-form videos with captions, pan/zoom movement, a locally generated horror ambience bed, and subtle procedural per-scene sound textures selected from the scene cue (wind, rain, heartbeat, impact, metallic creak). These are synthesized textures, not a licensed Foley library or a full orchestral score. Long-form videos receive a generated 1280×720 title thumbnail. This is cinematic illustrated horror, not AI-generated live-action footage.
+
+## Publishing schedule
+- Monday–Saturday: two Shorts/day, except the weekly long-form day.
 - Sunday: three Shorts total.
-- One weekly long-form video on a separately configured day.
+- One weekly long-form video on its separately configured day.
 - No Shorts on the long-form day.
-- Default timezone: Africa/Lagos.
-- The worker fills a two-day production horizon from the configured publication schedule, prevents duplicate slots, and stages each verified render in the separate publication queue while continuing with the next job.
+- Default timezone: `Africa/Lagos`.
+- The Worker queues two days ahead, requires a two-hour production lead, and starts the next job as soon as the previous upload is accepted by YouTube.
 
-## Run
-Copy .env.example to .env, add secrets privately, then run docker compose up --build -d. Persistent /data storage is required. Configure a Google OAuth **Web application** client and add the exact value of `YOUTUBE_OAUTH_REDIRECT_URI` to its authorized redirect URIs. Place its client JSON at `./secrets/youtube-client-secret.json`, set `YOUTUBE_OAUTH_REDIRECT_URI=https://your-public-domain/oauth/youtube/callback` in `.env` (and add that exact URL in Google Cloud), then send `/auth` to the Telegram bot. Open the Google consent link and approve YouTube upload access. The callback stores the refresh token at `YOUTUBE_TOKEN_FILE` with restrictive file permissions. The publisher requires a valid owner OAuth token at that path. The OAuth web callback is implemented but still needs the actual deployed public URL and the owner's Google consent before uploads can be tested. YouTube's API requires scheduled videos to be private; a publishAt time in the past can publish immediately, so the app rejects near-due uploads. See https://developers.google.com/youtube/data/reference/rest/v3/videos.
+## Cloudflare + GitHub Actions setup
 
-Free hosts may sleep, limit storage, or disallow long FFmpeg jobs. Verify current terms and quotas. Check commercial-use licenses for every generation provider. The application intentionally does not publish until credentials and a validated render are present.
+1. Create a Cloudflare D1 database and execute `cloudflare/schema.sql`.
+2. Deploy `cloudflare/worker.js`, bind D1 as `DB`, and add a `*/5 * * * *` Cron Trigger.
+3. Add the Worker variables and secrets listed in [cloudflare/README.md](cloudflare/README.md).
+4. Add GitHub Actions secrets: `WORKER_BASE_URL`, `WORKER_ACTION_SECRET`, `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`.
+5. Configure a Google OAuth Web application with the Worker callback URL and enable YouTube Data API v3.
+6. Set the Telegram webhook using the protected Worker endpoint, then send `/auth` to the bot and approve YouTube access.
+7. Check `/status`, `/schedule`, `/queue`, `/publish`, and `/usage` in Telegram.
+
+The Worker encrypts the YouTube refresh token in D1. If Google's OAuth consent screen is an External app left in **Testing**, refresh tokens expire after seven days for non-basic scopes; change publishing status to **In production** before relying on unattended publishing. Google may show an unverified-app warning or require verification depending on use. See Google's [refresh-token rules](https://developers.google.com/identity/protocols/oauth2#expiration).
+
+The production workflow runs in a temporary GitHub Actions runner. Failed job assets are retained as a GitHub artifact for three days; after a successful YouTube upload, generated media is deleted and the story metadata is retained in D1. GitHub Actions included minutes and Cloudflare Free quotas still apply, especially after the repository is made private.
+
+## Local Docker Compose alternative
+
+Copy `.env.example` to `.env`, set the required credentials privately, then run:
+
+```bash
+docker compose up --build -d
+```
+
+This alternative needs a persistent host and `/data` volume. For Google OAuth, place the Web application client JSON at `./secrets/youtube-client-secret.json`, set the exact public `YOUTUBE_OAUTH_REDIRECT_URI`, and follow [the YouTube OAuth guide](docs/YOUTUBE_OAUTH_SETUP.md).
+
+## Verification
+GitHub Actions runs unit tests, FFmpeg rendering/thumbnail/sound integration checks, a real Piper voice smoke test, Cloudflare Worker syntax validation, D1 schema validation, and Docker Compose configuration validation. A green CI run still does not replace the pending live Gemini/Cloudflare/YouTube end-to-end test. YouTube scheduled videos must be private when uploaded and must have a future `publishAt` time; the system refuses near-due uploads rather than accidentally publishing immediately. See [YouTube videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert).
