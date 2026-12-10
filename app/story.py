@@ -24,6 +24,13 @@ def validate_storyboard(data: dict, kind: str) -> dict:
         if not isinstance(value, str) or not value.strip() or len(value) > limit:
             raise StoryGenerationError(f"Story field '{field}' is missing or invalid.")
         data[field] = value.strip()
+    visual_style = str(data.get("visual_style") or "cinematic illustrated horror, realistic painterly detail, restrained color palette, dramatic shadows").strip()
+    character_bible = str(data.get("character_bible") or "Keep every recurring character's face, age, clothing and silhouette consistent.").strip()
+    setting_bible = str(data.get("setting_bible") or "Keep architecture, geography, weather and key props consistent between adjacent scenes.").strip()
+    data["visual_style"] = visual_style[:500]
+    data["character_bible"] = character_bible[:1000]
+    data["setting_bible"] = setting_bible[:1000]
+
     tags = data.get("tags")
     if not isinstance(tags, list) or not all(isinstance(x, str) and x.strip() for x in tags):
         raise StoryGenerationError("Story tags must be a list of non-empty strings.")
@@ -53,7 +60,12 @@ def validate_storyboard(data: dict, kind: str) -> dict:
             raise StoryGenerationError(f"Scene {index} duration must be between 1 and 30 seconds.")
         normalized.append({
             "narration": narration.strip(),
-            "image_prompt": image_prompt.strip()[:2048],
+            "image_prompt": (
+                f"Visual style: {data['visual_style']}. "
+                f"Character continuity: {data['character_bible']}. "
+                f"Setting continuity: {data['setting_bible']}. "
+                f"Scene: {image_prompt.strip()}"
+            )[:2048],
             "duration": duration,
         })
     total_duration = sum(scene["duration"] for scene in normalized)
@@ -86,7 +98,9 @@ class GeminiStoryProvider:
         return f"""Create an original, highly engaging horror story for {target}.
 Return ONLY valid JSON, with exactly these top-level fields:
 "title" (under 100 characters), "description" (YouTube description),
-"tags" (array of up to 15 short tags), and "scenes" (array).
+"tags" (array of up to 15 short tags), "visual_style" (one shared art direction),
+"character_bible" (fixed appearance of recurring characters),
+"setting_bible" (fixed setting details), and "scenes" (array).
 Create {scene_count} scenes. For Shorts, use 3–5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
 "narration" (spoken words for that scene),
 "image_prompt" (one detailed cinematic image prompt, visually consistent characters,
