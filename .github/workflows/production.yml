@@ -1,0 +1,90 @@
+name: production
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Cloudflare D1 job ID
+        required: true
+        type: string
+      kind:
+        description: Video type
+        required: true
+        type: choice
+        options:
+          - short
+          - longform
+      publish_at:
+        description: Scheduled YouTube publication time (ISO 8601)
+        required: true
+        type: string
+      prompt:
+        description: Optional story brief
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      JOB_KIND: ${{ inputs.kind }}
+      JOB_PUBLISH_AT: ${{ inputs.publish_at }}
+      JOB_PROMPT: ${{ inputs.prompt }}
+      APP_ENV: production
+      APP_TIMEZONE: Africa/Lagos
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.8-flash
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_IMAGE_MODEL: "@cf/black-forest-labs/flux-1-schnell"
+      CLOUDFLARE_IMAGE_STEPS: "4"
+      CLOUDFLARE_DAILY_IMAGE_LIMIT: "80"
+      WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+      WORKER_ACTION_SECRET: ${{ secrets.WORKER_ACTION_SECRET }}
+      PIPER_VOICE_ID: en_US-john-medium
+      PIPER_DATA_DIR: /runner-temp/piper-voices
+      PIPER_TIMEOUT_SECONDS: "600"
+      YOUTUBE_TOKEN_FILE: /runner-temp/youtube-token.json
+      JOB_WORKSPACE_ROOT: /runner-temp/horror-studio
+      QUEUE_DB_PATH: /runner-temp/horror-studio.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/piper-voices
+          key: piper-john-medium-v1
+      - name: Build production image
+        run: docker build -t horror-studio-production .
+      - name: Produce and schedule video
+        run: |
+          mkdir -p "$RUNNER_TEMP/piper-voices" "$RUNNER_TEMP/horror-studio"
+          docker run --rm \
+            -v "$RUNNER_TEMP:/runner-temp" \
+            -e JOB_ID -e JOB_KIND -e JOB_PUBLISH_AT -e JOB_PROMPT \
+            -e APP_ENV -e APP_TIMEZONE \
+            -e GEMINI_API_KEY -e GEMINI_MODEL \
+            -e CLOUDFLARE_ACCOUNT_ID -e CLOUDFLARE_API_TOKEN \
+            -e CLOUDFLARE_IMAGE_MODEL -e CLOUDFLARE_IMAGE_STEPS -e CLOUDFLARE_DAILY_IMAGE_LIMIT \
+            -e WORKER_BASE_URL -e WORKER_ACTION_SECRET \
+            -e PIPER_VOICE_ID -e PIPER_DATA_DIR -e PIPER_TIMEOUT_SECONDS \
+            -e YOUTUBE_TOKEN_FILE -e JOB_WORKSPACE_ROOT -e QUEUE_DB_PATH \
+            horror-studio-production \
+            python -m app.run_job \
+              --job-id "$JOB_ID" --kind "$JOB_KIND" --publish-at "$JOB_PUBLISH_AT" --prompt "$JOB_PROMPT"
+      - name: Preserve failed job assets for inspection
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horror-studio-failed-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/horror-studio/${{ inputs.job_id }}
+          retention-days: 3
+          if-no-files-found: ignore
