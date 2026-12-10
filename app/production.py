@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.render import probe_media, render_storyboard
+from app.render import probe_media, render_storyboard, render_thumbnail
 from app.story import validate_storyboard
 from app.sound_design import (
     generate_horror_ambience, generate_scene_sfx, mix_narration_with_sfx,
@@ -101,6 +101,10 @@ class ProductionPipeline:
         )
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise ProductionError("Renderer did not produce a non-empty final video.")
+        if kind == "longform":
+            render_thumbnail(
+                workspace / "scene-001.jpg", story["title"], workspace / "thumbnail.jpg"
+            )
         return str(output_path)
 
     @staticmethod
