@@ -76,11 +76,28 @@ def claim_next_publication():
         return _decode(updated)
 
 
+def claim_due_publication():
+    """Legacy due-only claim helper retained for queue inspection tests."""
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT * FROM publications
+            WHERE status='queued' AND publish_at<=?
+            ORDER BY publish_at LIMIT 1""", (now,)).fetchone()
+        if row is None:
+            return None
+        db.execute("""UPDATE publications SET status='publishing',
+            attempts=attempts+1,updated_at=? WHERE id=? AND status='queued'""",
+            (now, row["id"]))
+        updated = db.execute("SELECT * FROM publications WHERE id=?", (row["id"],)).fetchone()
+        return _decode(updated)
+
+
 def complete_publication(publication_id: str, youtube_video_id: str):
     if not youtube_video_id:
         raise ValueError("YouTube video ID is required")
     with _connect() as db:
-        db.execute("""UPDATE publications SET status='published',
+        db.execute("""UPDATE publications SET status='scheduled',
             youtube_video_id=?,error=NULL,updated_at=?
             WHERE id=? AND status='publishing'""",
             (youtube_video_id, datetime.now(timezone.utc).isoformat(), publication_id))
