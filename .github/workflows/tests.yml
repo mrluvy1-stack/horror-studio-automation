@@ -6,22 +6,16 @@ on:
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Verify runner media tools
+      - name: Run tests in Debian with FFmpeg and Piper
         run: |
-          command -v ffmpeg
-          command -v ffprobe
-          test -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
-      - run: pip install -r requirements.txt
-      - run: python -m piper_tts --help
-      - run: python -m piper_tts.download_voices --help
-      - name: Piper real voice smoke test
-        run: python -c "from pathlib import Path; from app.piper_voice import PiperVoiceProvider; p=PiperVoiceProvider(data_dir='/tmp/piper-voices'); p.synthesize('Horror Studio audio smoke test.', '/tmp/piper-smoke.wav'); assert Path('/tmp/piper-smoke.wav').stat().st_size > 1000"
-      - run: pytest -q
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            python:3.12-slim-bookworm \
+            bash -lc "apt-get update && apt-get install -y ffmpeg fonts-dejavu-core && pip install -r requirements.txt && python -m piper_tts --help && python -m piper_tts.download_voices --help && python -c \"from pathlib import Path; from app.piper_voice import PiperVoiceProvider; p=PiperVoiceProvider(data_dir='/tmp/piper-voices'); p.synthesize('Horror Studio audio smoke test.', '/tmp/piper-smoke.wav'); assert Path('/tmp/piper-smoke.wav').stat().st_size > 1000\" && pytest -q"
