@@ -25,7 +25,7 @@
 - [x] Add original procedural horror ambience bed without third-party music licensing
 - [x] Add per-scene procedural sound-effect textures and mix them under narration
 - [x] Generate and upload a 1280×720 title thumbnail for long-form videos
-- [ ] Confirm latest full test suite passes
+- [x] Confirm GitHub Actions CI passes: 78 tests, FFmpeg/Piper integration smoke checks, Worker syntax, D1 schema, and Docker Compose config
 - [x] Connect queue worker to story/image/voice/render/QA pipeline
 - [x] Implement scheduled uploader for ready jobs only; upload ahead and set YouTube publishAt
 - [x] Telegram commands: status, schedule, production queue, publication queue, usage, and YouTube authorization
