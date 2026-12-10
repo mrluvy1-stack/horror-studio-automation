@@ -112,6 +112,8 @@ async def queue_cmd(message: Message):
     lines = []
     for job in jobs:
         line = f"{job['kind']} | {job['status']} | {job['id'][:8]}"
+        if job.get("scheduled_at"):
+            line += f"\nNext attempt: {job['scheduled_at']}"
         if job.get("error"):
             line += f"\nError: {job['error'][:180]}"
         lines.append(line)
