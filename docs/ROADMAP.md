@@ -23,6 +23,7 @@
 - [x] Connect worker to story → image → narration → FFmpeg rendering pipeline
 - [x] Fix subtitle rendering so narration audio is retained
 - [x] Add original procedural horror ambience bed without third-party music licensing
+- [x] Add per-scene procedural sound-effect textures and mix them under narration
 - [ ] Confirm latest full test suite passes
 - [x] Connect queue worker to story/image/voice/render/QA pipeline
 - [x] Implement scheduled uploader for ready jobs only; upload ahead and set YouTube publishAt
