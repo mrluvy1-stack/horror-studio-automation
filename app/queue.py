@@ -67,6 +67,11 @@ def fail(job_id: str, error: str):
         db.execute("UPDATE jobs SET status=?,error=?,updated_at=? WHERE id=?",
                    (status,error[:2000],datetime.now(timezone.utc).isoformat(),job_id))
 
-def recover_interrupted():
+def recover_interrupted() -> int:
+    """Return jobs left processing by a crashed worker to the queue."""
     with _connect() as db:
-        db.execute("UPDATE jobs SET status='queued',updated_at=? WHERE status='processing'",(datetime.now(timezone.utc).isoformat(),))
+        cursor = db.execute(
+            "UPDATE jobs SET status='queued',updated_at=? WHERE status='processing'",
+            (datetime.now(timezone.utc).isoformat(),),
+        )
+        return cursor.rowcount
