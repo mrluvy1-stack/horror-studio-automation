@@ -65,13 +65,16 @@ class PiperVoiceProvider:
         self.ensure_voice()
         target = Path(destination)
         target.parent.mkdir(parents=True, exist_ok=True)
+        temporary_target = target.with_name(target.stem + ".partial.wav")
+        temporary_target.unlink(missing_ok=True)
         self._run([
             sys.executable, "-m", "piper_tts",
             "--model", self.voice_id,
             "--data-dir", str(self.data_dir),
-            "--output-file", str(target),
+            "--output-file", str(temporary_target),
             "--", text,
         ], timeout=self.timeout)
-        if not target.is_file() or target.stat().st_size == 0:
+        if not temporary_target.is_file() or temporary_target.stat().st_size == 0:
             raise VoiceGenerationError("Piper completed without producing an audio file.")
+        temporary_target.replace(target)
         return str(target)
