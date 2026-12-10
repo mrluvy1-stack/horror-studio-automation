@@ -47,8 +47,9 @@ def upload_video(
     """Upload a finished video and optionally clean its workspace after success.
 
     Scheduled publication uses YouTube's required private + publishAt combination.
-    Cleanup is opt-in and happens only after upload and optional thumbnail setting
-    have both succeeded. The caller should retain the workspace on any exception.
+    Cleanup is opt-in and happens only after YouTube returns a video ID. Thumbnail
+    and cleanup errors are returned as warnings so the accepted upload is never
+    accidentally uploaded a second time by a retry.
     """
     if publish_at:
         if privacy != "private":
