@@ -10,7 +10,7 @@ This is the free-tier control-plane path for the project. The Cloudflare Worker 
 
 ## Worker
 
-Upload `cloudflare/worker.js` as a module Worker. Add a Cron Trigger of `*/5 * * * *`. The Worker also dispatches the next production job immediately when a previous job reports completion.
+Upload `cloudflare/worker.js` as a module Worker. Add a Cron Trigger of `*/5 * * * *`. The Worker also dispatches the next production job immediately when a previous job reports completion. It requires a two-hour lead before a scheduled release to leave enough time for image generation, narration, and rendering.
 
 Required Worker variables:
 
@@ -26,7 +26,7 @@ Required Worker variables:
 | `SUNDAY_SHORTS_PUBLISH_TIMES` | `09:00,14:00,19:00` |
 | `AUTO_QUEUE_DAYS` | `2` |
 | `DAILY_IMAGE_LIMIT` | `80` |
-| `MAX_CONCURRENT_PRODUCTION` | `2` |
+| `MAX_CONCURRENT_PRODUCTION` | `1` |
 
 Required Worker secrets:
 
