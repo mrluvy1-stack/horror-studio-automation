@@ -20,6 +20,8 @@ def test_validate_short_story_normalizes_fields():
     assert result["kind"] == "short"
     assert result["tags"] == ["horror", "mystery"]
     assert len(result["scenes"]) == 10
+    assert "Visual style:" in result["scenes"][0]["image_prompt"]
+    assert "Character continuity:" in result["scenes"][0]["image_prompt"]
 
 
 def test_short_requires_minimum_scene_count():
