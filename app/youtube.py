@@ -4,7 +4,6 @@ OAuth must be completed by the channel owner. Never commit OAuth credentials.
 """
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
@@ -29,20 +28,6 @@ def build_authorized_client(token_file: str):
         raise RuntimeError("YouTube OAuth token is invalid or expired; reauthorize the channel.")
     return build("youtube", "v3", credentials=creds)
 
-
-def authorize(client_secrets: str, token_file: str):
-    token = Path(token_file)
-    if token.exists():
-        try:
-            return build_authorized_client(str(token))
-        except Exception:
-            pass
-    flow = InstalledAppFlow.from_client_secrets_file(client_secrets, SCOPES)
-    creds = flow.run_console()
-    token.parent.mkdir(parents=True, exist_ok=True)
-    token.write_text(creds.to_json())
-    token.chmod(0o600)
-    return build("youtube", "v3", credentials=creds)
 
 
 def upload_video(
