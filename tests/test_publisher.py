@@ -23,17 +23,26 @@ def test_process_next_publication_uploads_and_marks_scheduled(monkeypatch, tmp_p
         captured["args"] = args
         captured["kwargs"] = kwargs
         return {"id": "yt-video-1"}
-    monkeypatch.setattr(publisher, "upload_video", fake_upload)
+    def upload_and_record(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        kwargs["on_uploaded"]("yt-video-1")
+        return {"id": "yt-video-1"}
+    monkeypatch.setattr(publisher, "upload_video", upload_and_record)
+    marked = []
+    monkeypatch.setattr(publisher, "mark_publication_uploaded",
+                        lambda pub_id, video_id: marked.append((pub_id, video_id)))
     completed = []
     monkeypatch.setattr(publisher, "complete_publication",
-                        lambda pub_id, video_id: completed.append((pub_id, video_id)))
+                        lambda pub_id, video_id, warning=None: completed.append((pub_id, video_id, warning)))
     monkeypatch.setattr(publisher, "fail_publication", lambda *args: None)
     assert publisher.process_next_publication() is True
     assert captured["args"][0] == "youtube-client"
     assert captured["args"][2:5] == ("The Door Beneath", "A horror story.", ["horror"])
     assert captured["kwargs"]["cleanup"] is True
     assert captured["kwargs"]["thumbnail_path"] == str(tmp_path / "thumbnail.jpg")
-    assert completed == [("pub-1", "yt-video-1")]
+    assert marked == [("pub-1", "yt-video-1")]
+    assert completed == [("pub-1", "yt-video-1", None)]
 
 
 def test_process_next_publication_refuses_near_or_past_publish_time(monkeypatch, tmp_path):
