@@ -99,8 +99,8 @@ async function dispatchNextJob(env) {
   if (Number(active?.n || 0) >= maxConcurrent) return;
   const now = new Date().toISOString();
   const job = await env.DB.prepare(
-    "SELECT * FROM jobs WHERE status='queued' AND publish_at>? ORDER BY publish_at LIMIT 1"
-  ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString()).first();
+    "SELECT * FROM jobs WHERE status='queued' AND publish_at>? AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at LIMIT 1"
+  ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString(), new Date().toISOString()).first();
   if (!job) return;
   const stamp = new Date().toISOString();
   await env.DB.prepare(
@@ -361,7 +361,24 @@ async function completeJob(request, env, jobId) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
   const stamp = new Date().toISOString();
-  if (body.status === "scheduled" && body.youtube_video_id) {
+  if (body.status === "deferred" && body.retry_at) {
+    const job = await env.DB.prepare("SELECT publish_at FROM jobs WHERE id=?").bind(jobId).first();
+    const retryAt = new Date(body.retry_at);
+    const publishAt = new Date(job?.publish_at || 0);
+    if (Number.isFinite(retryAt.getTime()) && publishAt.getTime() > retryAt.getTime() + UPLOAD_BUFFER_MS) {
+      await env.DB.prepare("UPDATE jobs SET status='queued',available_at=?,error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
+        .bind(retryAt.toISOString(), String(body.error || "Daily image budget exhausted").slice(0,2000),
+          body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
+      await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+        `Horror Studio paused job ${String(jobId).slice(0,8)} until ${retryAt.toISOString()} UTC. It will resume automatically.`);
+    } else {
+      await env.DB.prepare("UPDATE jobs SET status='failed',error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
+        .bind("Daily image budget was exhausted too close to the scheduled release; this slot was skipped.",
+          body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
+      await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+        `Horror Studio skipped job ${String(jobId).slice(0,8)} because the image budget reset would be too late for its release.`);
+    }
+  } else if (body.status === "scheduled" && body.youtube_video_id) {
     const existing = await env.DB.prepare("SELECT status FROM jobs WHERE id=?").bind(jobId).first();
     await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,started_at=NULL,updated_at=? WHERE id=?")
       .bind(body.youtube_video_id, body.warning || null, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
