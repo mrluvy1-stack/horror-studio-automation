@@ -39,10 +39,11 @@ class ProductionPipeline:
                 raise ProductionError("Saved storyboard is unreadable; refusing to overwrite it.") from exc
         else:
             story = self.story_provider.generate_script(prompt, kind=kind)
+        story = validate_storyboard(story, kind)
+        if not story_file.is_file():
             story_file.write_text(
                 json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-        story = validate_storyboard(story, kind)
 
         scenes = []
         subtitle_entries = []
