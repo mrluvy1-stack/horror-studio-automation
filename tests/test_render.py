@@ -26,3 +26,23 @@ def test_storyboard_requires_positive_duration(tmp_path):
     audio.write_bytes(b"fake")
     with pytest.raises(ValueError, match="positive duration"):
         render_storyboard([{"image": str(image), "audio": str(audio), "duration": 0}], tmp_path / "bad.mp4")
+
+def test_subtitle_only_render_preserves_audio_mapping(tmp_path, monkeypatch):
+    from pathlib import Path
+    import app.render as renderer
+    image = tmp_path / "scene.jpg"
+    audio = tmp_path / "voice.mp3"
+    subtitle = tmp_path / "captions.srt"
+    image.write_bytes(b"image")
+    audio.write_bytes(b"audio")
+    subtitle.write_text("1\\n00:00:00,000 --> 00:00:02,000\\nHello\\n")
+    commands = []
+    monkeypatch.setattr(renderer, "_run", lambda args: commands.append([str(x) for x in args]))
+    monkeypatch.setattr(renderer, "validate_render", lambda *args, **kwargs: {"ok": True})
+    renderer.render_storyboard(
+        [{"image": str(image), "audio": str(audio), "duration": 2}],
+        tmp_path / "out.mp4", subtitles=subtitle,
+    )
+    final_command = commands[-1]
+    assert "0:a?" in final_command
+    assert "[vout]" in final_command
