@@ -122,6 +122,7 @@ def fail(job_id: str, error: str):
         status = "queued" if row["attempts"] < row["max_attempts"] else "failed"
         db.execute("UPDATE jobs SET status=?,error=?,updated_at=? WHERE id=?",
                    (status, str(error)[:2000], datetime.now(timezone.utc).isoformat(), job_id))
+        return status
 
 
 def defer(job_id: str, error: str, retry_at: str):
