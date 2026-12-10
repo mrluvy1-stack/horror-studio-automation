@@ -44,6 +44,10 @@ def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
         return {"duration": 25, "width": 1080, "height": 1920}
     monkeypatch.setattr("app.production.probe_media", fake_probe)
     monkeypatch.setattr("app.production.generate_horror_ambience", fake_ambience)
+    monkeypatch.setattr("app.production.generate_scene_sfx",
+                        lambda prompt, duration, output: (Path(output).write_bytes(b"sfx") or str(output)))
+    monkeypatch.setattr("app.production.mix_narration_with_sfx",
+                        lambda voice, sfx, output: (Path(output).write_bytes(b"mixed") or str(output)))
     pipeline = ProductionPipeline(FakeStory(), FakeImage(), FakeVoice(), renderer=fake_render)
     output = pipeline.produce({"kind": "short", "payload": {"prompt": "haunted school"}}, tmp_path)
     assert Path(output).read_bytes() == b"rendered-video"
@@ -89,6 +93,10 @@ def test_pipeline_resumes_existing_story_images_and_audio(tmp_path, monkeypatch)
     monkeypatch.setattr("app.production.probe_media", lambda p: {"format": {"duration": 2.5}})
     monkeypatch.setattr("app.production.generate_horror_ambience",
                         lambda duration, output: (Path(output).write_bytes(b"ambience") or str(output)))
+    monkeypatch.setattr("app.production.generate_scene_sfx",
+                        lambda prompt, duration, output: (Path(output).write_bytes(b"sfx") or str(output)))
+    monkeypatch.setattr("app.production.mix_narration_with_sfx",
+                        lambda voice, sfx, output: (Path(output).write_bytes(b"mixed") or str(output)))
     def fake_render(scenes, output, **kwargs):
         Path(output).write_bytes(b"rendered")
     pipeline = ProductionPipeline(NoRegenerationStory(), NoRegenerationImage(),
