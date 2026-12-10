@@ -76,7 +76,7 @@ def render_storyboard(scenes: list[dict], output: Path, aspect: str = "vertical"
             clips.append(clip)
 
         concat = tempdir / "concat.txt"
-        concat.write_text("".join(f"file '{p.as_posix()}'\\n" for p in clips), encoding="utf-8")
+        concat.write_text("".join(f"file '{p.as_posix()}'\n" for p in clips), encoding="utf-8")
         joined = tempdir / "joined.mp4"
         _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat, "-c", "copy", joined])
 
