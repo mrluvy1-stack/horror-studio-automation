@@ -45,6 +45,17 @@ def _worker_request(path: str, method: str = "GET", payload: dict | None = None)
         raise RuntimeError("Could not reach the Cloudflare control plane.") from exc
 
 
+def report_progress(job_id: str, percent: int, message: str):
+    try:
+        return _worker_request(
+            f"/internal/jobs/{job_id}/progress", "POST",
+            {"percent": percent, "message": message},
+        )
+    except Exception:
+        log.warning("Could not update progress for job %s", job_id[:8])
+        return None
+
+
 def fetch_youtube_credentials() -> Path:
     credentials = _worker_request("/internal/youtube-token")
     token_path = Path(settings.youtube_token_file)
@@ -114,6 +125,7 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "") -> di
                 data_dir=settings.piper_data_dir,
                 timeout=settings.piper_timeout_seconds,
             ),
+            progress_callback=lambda percent, message: report_progress(job_id, percent, message),
         )
         video_path = Path(pipeline.produce(
             {"kind": kind, "payload": {"prompt": prompt}},
