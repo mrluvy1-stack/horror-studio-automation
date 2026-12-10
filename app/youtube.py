@@ -42,6 +42,7 @@ def upload_video(
     thumbnail_path: str | None = None,
     workspace: str | None = None,
     cleanup: bool = False,
+    on_uploaded=None,
 ):
     """Upload a finished video and optionally clean its workspace after success.
 
@@ -87,15 +88,30 @@ def upload_video(
     if not video_id:
         raise RuntimeError("YouTube did not return a video ID; keeping production files.")
 
+    if on_uploaded:
+        try:
+            on_uploaded(video_id)
+        except Exception as exc:
+            result["_recording_warning"] = str(exc)[:500]
+
     if thumbnail_path:
-        youtube.thumbnails().set(
-            videoId=video_id,
-            media_body=MediaFileUpload(thumbnail_path),
-        ).execute()
+        try:
+            youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(thumbnail_path),
+            ).execute()
+        except Exception as exc:
+            # The video already exists and may be scheduled; never retry the whole upload.
+            result["_thumbnail_error"] = str(exc)[:500]
 
     if cleanup:
         if not workspace:
-            raise ValueError("workspace is required when cleanup=True.")
-        cleanup_after_verified_upload(workspace, result, keep=("story.json",))
+            result["_cleanup_error"] = "workspace is required when cleanup=True."
+        else:
+            try:
+                cleanup_after_verified_upload(workspace, result, keep=("story.json",))
+            except Exception as exc:
+                # Preserve the accepted YouTube upload state even if local cleanup fails.
+                result["_cleanup_error"] = str(exc)[:500]
 
     return result
