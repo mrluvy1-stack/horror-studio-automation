@@ -40,7 +40,7 @@ def test_longform_runtime_must_be_8_to_12_minutes():
     assert sum(scene["duration"] for scene in result["scenes"]) == 500
     for scene in data["scenes"]:
         scene["duration"] = 9
-    with pytest.raises(StoryGenerationError, match="480 to 720"):
+    with pytest.raises(StoryGenerationError, match="480 and 720"):
         validate_storyboard(data, "longform")
 
 
