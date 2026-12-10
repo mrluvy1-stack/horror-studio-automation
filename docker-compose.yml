@@ -1,0 +1,12 @@
+services:
+  horror-studio:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - studio-data:/data
+      - ./secrets:/secrets:ro
+volumes:
+  studio-data:
