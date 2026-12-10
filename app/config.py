@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     youtube_oauth_redirect_uri: str = ""
     youtube_oauth_state_file: str = "/data/youtube-oauth-state.json"
     api_base_url: str = "http://api:8080"
+    worker_base_url: str = ""
+    worker_action_secret: str = ""
     shorts_per_day_weekdays: int = 2
     shorts_per_sunday: int = 3
     longform_weekday: int = 5
