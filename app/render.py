@@ -112,3 +112,33 @@ def render_storyboard(scenes: list[dict], output: Path, aspect: str = "vertical"
 # Backwards-compatible single-scene helper.
 def render_image_narration(image: Path, audio: Path, output: Path, seconds: int = 8) -> None:
     render_storyboard([{"image": str(image), "audio": str(audio), "duration": seconds}], output)
+
+
+def render_thumbnail(image: str | Path, title: str, output: str | Path) -> str:
+    """Create a 1280x720 long-form thumbnail with readable title text."""
+    image_path = Path(image)
+    output_path = Path(output)
+    if not image_path.is_file():
+        raise FileNotFoundError("Thumbnail source image does not exist.")
+    if not title or not title.strip():
+        raise ValueError("Thumbnail title cannot be empty.")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    title_file = output_path.with_suffix(".title.txt")
+    title_file.write_text(title.strip()[:100], encoding="utf-8")
+    font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    text_file = str(title_file.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    vf = (
+        "scale=1280:720:force_original_aspect_ratio=increase,"
+        "crop=1280:720,eq=contrast=1.12:brightness=-0.06,"
+        f"drawtext=fontfile={font}:textfile='{text_file}':"
+        "fontcolor=white:fontsize=50:line_spacing=8:"
+        "box=1:boxcolor=black@0.58:boxborderw=22:"
+        "x=(w-text_w)/2:y=h-text_h-48"
+    )
+    _run([
+        "ffmpeg", "-y", "-i", image_path,
+        "-vf", vf, "-frames:v", "1", "-q:v", "2", output_path,
+    ])
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise ValueError("FFmpeg did not create the thumbnail.")
+    return str(output_path)
