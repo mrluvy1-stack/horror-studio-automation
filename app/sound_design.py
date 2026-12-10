@@ -10,6 +10,16 @@ class SoundDesignError(RuntimeError):
     pass
 
 
+def _run(command, destination: Path, timeout=180):
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise SoundDesignError(f"Could not generate original horror audio: {exc}") from exc
+    if not destination.is_file() or destination.stat().st_size == 0:
+        raise SoundDesignError("FFmpeg did not create the requested audio asset.")
+    return str(destination)
+
+
 def generate_horror_ambience(duration_seconds: float, destination: str | Path) -> str:
     duration = float(duration_seconds)
     if not 30 <= duration <= 720:
@@ -34,13 +44,7 @@ def generate_horror_ambience(duration_seconds: float, destination: str | Path) -
         "-filter_complex", filter_graph, "-map", "[out]", "-t", str(duration),
         "-c:a", "pcm_s16le", "-ar", "44100", str(output),
     ]
-    try:
-        subprocess.run(command, check=True, capture_output=True, text=True, timeout=180)
-    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise SoundDesignError(f"Could not generate original horror ambience: {exc}") from exc
-    if not output.is_file() or output.stat().st_size == 0:
-        raise SoundDesignError("FFmpeg did not create the horror ambience track.")
-    return str(output)
+    return _run(command, output)
 
 
 def generate_scene_sfx(prompt: str, duration_seconds: float, destination: str | Path) -> str:
