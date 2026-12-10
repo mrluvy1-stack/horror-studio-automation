@@ -14,4 +14,6 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m piper_tts --help
       - run: python -m piper_tts.download_voices --help
+      - name: Piper real voice smoke test
+        run: python -c "from pathlib import Path; from app.piper_voice import PiperVoiceProvider; p=PiperVoiceProvider(data_dir='/tmp/piper-voices'); p.synthesize('Horror Studio audio smoke test.', '/tmp/piper-smoke.wav'); assert Path('/tmp/piper-smoke.wav').stat().st_size > 1000"
       - run: pytest -q
