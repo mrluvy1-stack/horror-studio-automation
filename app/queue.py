@@ -124,6 +124,14 @@ def fail(job_id: str, error: str):
                    (status, str(error)[:2000], datetime.now(timezone.utc).isoformat(), job_id))
 
 
+def defer(job_id: str, error: str, retry_at: str):
+    """Pause a job without consuming retries, for example until the UTC AI quota reset."""
+    with _connect() as db:
+        db.execute("""UPDATE jobs SET status='queued',attempts=MAX(0,attempts-1),
+            scheduled_at=?,error=?,updated_at=? WHERE id=? AND status='processing'""",
+            (retry_at, str(error)[:2000], datetime.now(timezone.utc).isoformat(), job_id))
+
+
 def recover_interrupted() -> int:
     with _connect() as db:
         cursor = db.execute(
