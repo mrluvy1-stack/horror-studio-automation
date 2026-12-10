@@ -105,15 +105,13 @@ Return ONLY valid JSON, with exactly these top-level fields:
 "tags" (array of up to 15 short tags), "visual_style" (one shared art direction),
 "character_bible" (fixed appearance of recurring characters),
 "setting_bible" (fixed setting details), and "scenes" (array).
-Create {scene_count} scenes. For Shorts, use 3–5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
+Create {scene_count} scenes. For Shorts, use 3–4.5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
 "narration" (spoken words for that scene),
 "image_prompt" (one detailed cinematic image prompt, visually consistent characters,
 setting, lighting and style; no text or lettering in the image),
 "duration" (number of seconds, between 1 and 30),
 "sound_effect_prompt" (brief description of one subtle atmospheric or foreground sound for this scene; no music).
-Make the narration flow naturally across scenes, with a strong hook, escalating dread,
-clear ending and satisfying twist. Do not include camera instructions in narration.
-Use concise narration for Shorts. Avoid graphic gore. Keep character appearance consistent.
+For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent.
 Creator brand: HORROR STUDIO. Do not mention AI.
 User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a worldwide audience."}
 """
