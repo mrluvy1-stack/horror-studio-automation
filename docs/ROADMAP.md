@@ -35,7 +35,12 @@
 - [x] Integrate Gemini story generation and local Piper narration with an approved voice
 - [x] Add protected browser-based YouTube OAuth start/callback with expiring state validation
 - [x] Add Telegram /auth command to launch owner consent
-- [ ] Complete YouTube OAuth from owner's Google account and verify refresh token
-- [ ] Deploy on persistent compute with FFmpeg and durable storage
+- [ ] Complete YouTube OAuth from owner's Google account and verify long-lived refresh token in production mode
+- [x] Add Cloudflare Worker control-plane source for Telegram, cron scheduling, D1 queue, OAuth, and usage reservations
+- [x] Add GitHub Actions one-shot production runner and YouTube upload workflow
+- [x] Add D1-backed shared image budget with pause/resume after UTC reset
+- [x] Encrypt YouTube OAuth refresh token in D1 and provide authenticated runner retrieval
+- [x] Retain story metadata in D1 and remove temporary media after verified YouTube upload
+- [ ] Deploy Cloudflare Worker/D1 and configure account/repository secrets
 - [ ] End-to-end test private upload and scheduled publication
 - [ ] Make repository private when project is ready
