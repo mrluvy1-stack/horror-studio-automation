@@ -56,6 +56,11 @@ def validate_storyboard(data: dict, kind: str) -> dict:
             "image_prompt": image_prompt.strip()[:2048],
             "duration": duration,
         })
+    total_duration = sum(scene["duration"] for scene in normalized)
+    if kind == "short" and not 30 <= total_duration <= 60:
+        raise StoryGenerationError("Short total scene duration must be between 30 and 60 seconds.")
+    if kind == "longform" and not 480 <= total_duration <= 720:
+        raise StoryGenerationError("Long-form total scene duration must be between 480 and 720 seconds.")
     data["scenes"] = normalized
     data["kind"] = kind
     return data
@@ -82,7 +87,7 @@ class GeminiStoryProvider:
 Return ONLY valid JSON, with exactly these top-level fields:
 "title" (under 100 characters), "description" (YouTube description),
 "tags" (array of up to 15 short tags), and "scenes" (array).
-Create {scene_count} scenes. Every scene must have:
+Create {scene_count} scenes. For Shorts, use 3–5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
 "narration" (spoken words for that scene),
 "image_prompt" (one detailed cinematic image prompt, visually consistent characters,
 setting, lighting and style; no text or lettering in the image),
