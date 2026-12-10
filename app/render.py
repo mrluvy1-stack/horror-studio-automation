@@ -124,7 +124,7 @@ def render_thumbnail(image: str | Path, title: str, output: str | Path) -> str:
         raise ValueError("Thumbnail title cannot be empty.")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     title_file = output_path.with_suffix(".title.txt")
-    title_file.write_text(title.strip()[:100], encoding="utf-8")
+    title_file.write_text(textwrap.fill(title.strip()[:100], width=26), encoding="utf-8")
     font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     text_file = str(title_file.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     vf = (
