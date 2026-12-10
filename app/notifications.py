@@ -29,5 +29,5 @@ def send_telegram_message(message: str) -> bool:
             return 200 <= response.status < 300
     except Exception as exc:
         # Notifications must never crash production or publishing.
-        log.warning("Telegram notification failed: %s", exc)
+        log.warning("Telegram notification failed (network or API error).")
         return False
