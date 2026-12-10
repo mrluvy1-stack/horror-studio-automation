@@ -374,6 +374,16 @@ async function markJobUploaded(request, env, jobId) {
   await dispatchNextJob(env);
   return json({ ok: true });
 }
+async function progressJob(request, env, jobId) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const body = await request.json();
+  const percent = Math.max(0, Math.min(99, Number(body.percent || 0)));
+  const message = String(body.message || "Working").slice(0,180);
+  await env.DB.prepare(
+    "UPDATE jobs SET progress_percent=?,progress_message=?,updated_at=? WHERE id=? AND status='processing'"
+  ).bind(percent, message, new Date().toISOString(), jobId).run();
+  return json({ ok: true });
+}
 async function getJob(request, env, jobId) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const row = await env.DB.prepare(
@@ -450,6 +460,8 @@ export default {
     if (match && request.method === "POST") return completeJob(request, env, match[1]);
     const uploadedMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/uploaded$/);
     if (uploadedMatch && request.method === "POST") return markJobUploaded(request, env, uploadedMatch[1]);
+    const progressMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/progress$/);
+    if (progressMatch && request.method === "POST") return progressJob(request, env, progressMatch[1]);
     const jobMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)$/);
     if (jobMatch && request.method === "GET") return getJob(request, env, jobMatch[1]);
     return json({ error: "not_found" }, 404);
