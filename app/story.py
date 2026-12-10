@@ -127,7 +127,7 @@ Return ONLY valid JSON, with exactly these top-level fields:
 "setting_bible" (fixed setting details), and "scenes" (array).
 Create {scene_count} scenes. For Shorts, use 3–4.5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
 "narration" (the complete spoken words for that scene, in reading order),
-"voice_segments" (optional ordered array of {"text": spoken words, "voice": "narrator"|"female"|"creature"}; use narrator for storytelling, female for a clearly female character, and creature for demons/monsters/ghosts; split dialogue out of narration and preserve exact spoken order),
+"voice_segments" (optional ordered array of {{"text": spoken words, "voice": "narrator"|"female"|"creature"}}; use narrator for storytelling, female for a clearly female character, and creature for demons/monsters/ghosts; split dialogue out of narration and preserve exact spoken order),
 "image_prompt" (one detailed cinematic image prompt, visually consistent characters,
 setting, lighting and style; no text or lettering in the image),
 "duration" (number of seconds, between 1 and 30),
