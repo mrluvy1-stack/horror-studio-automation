@@ -58,3 +58,26 @@ def test_process_next_publication_refuses_near_or_past_publish_time(monkeypatch,
     with pytest.raises(RuntimeError, match="refusing an immediate public upload"):
         publisher.process_next_publication()
     assert failed and failed[0][0] == "pub-2"
+
+
+def test_already_uploaded_publication_is_finalized_without_reupload(monkeypatch, tmp_path):
+    (tmp_path / "story.json").write_text("{}")
+    item = {
+        "id": "pub-existing", "video_path": str(tmp_path / "final.mp4"),
+        "publish_at": "2020-01-01T00:00:00+00:00",
+        "already_uploaded": True, "youtube_video_id": "yt-existing",
+    }
+    monkeypatch.setattr(publisher, "build_authorized_client", lambda path: "client")
+    monkeypatch.setattr(publisher, "claim_next_publication", lambda: item)
+    monkeypatch.setattr(publisher, "upload_video",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not upload twice")))
+    cleaned = []
+    monkeypatch.setattr(publisher, "cleanup_after_verified_upload",
+                        lambda workspace, result, keep=(): cleaned.append(result["id"]))
+    completed = []
+    monkeypatch.setattr(publisher, "complete_publication",
+                        lambda pub_id, video_id, warning=None: completed.append((pub_id, video_id)))
+    monkeypatch.setattr(publisher, "fail_publication", lambda *args: None)
+    assert publisher.process_next_publication() is True
+    assert cleaned == ["yt-existing"]
+    assert completed == [("pub-existing", "yt-existing")]
