@@ -95,6 +95,9 @@ def render_storyboard(scenes: list[dict], output: Path, aspect: str = "vertical"
                 final_args += ["-filter_complex", ";".join(filters)]
             if music is not None:
                 final_args += ["-map", "[aout]"]
+            elif subtitles is not None:
+                # Explicit video mapping disables FFmpeg's automatic audio selection.
+                final_args += ["-map", "0:a?"]
             if subtitles is not None:
                 final_args += ["-map", "[vout]"]
             final_args += ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
