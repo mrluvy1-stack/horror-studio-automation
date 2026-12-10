@@ -5,7 +5,8 @@ import time
 from pathlib import Path
 
 from app.config import settings
-from app.queue import initialize, claim_next, complete, fail, recover_interrupted
+from app.queue import initialize, claim_next, complete, fail, defer, recover_interrupted
+from app.usage import DailyImageBudgetExceeded
 from app.publish_queue import initialize_publish_queue, enqueue_publication
 from app.auto_queue import fill_production_queue
 from app.story import GeminiStoryProvider
@@ -56,6 +57,14 @@ async def run_worker():
                 )
             complete(job["id"], path)
             log.info("Production job %s is ready at %s", job["id"], path)
+        except DailyImageBudgetExceeded as exc:
+            retry_at = (
+                __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                .replace(hour=0, minute=0, second=0, microsecond=0)
+                + __import__("datetime").timedelta(days=1)
+            ).isoformat()
+            log.warning("Deferring job %s until the UTC image quota resets: %s", job["id"], exc)
+            defer(job["id"], str(exc), retry_at)
         except Exception as exc:
             log.exception("Job %s failed", job["id"])
             fail(job["id"], str(exc))
