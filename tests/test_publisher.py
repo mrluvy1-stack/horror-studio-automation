@@ -19,10 +19,6 @@ def test_process_next_publication_uploads_and_marks_scheduled(monkeypatch, tmp_p
     captured = {}
     monkeypatch.setattr(publisher, "build_authorized_client", lambda path: "youtube-client")
     monkeypatch.setattr(publisher, "claim_next_publication", lambda: item)
-    def fake_upload(*args, **kwargs):
-        captured["args"] = args
-        captured["kwargs"] = kwargs
-        return {"id": "yt-video-1"}
     def upload_and_record(*args, **kwargs):
         captured["args"] = args
         captured["kwargs"] = kwargs
