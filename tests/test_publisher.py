@@ -49,6 +49,7 @@ def test_process_next_publication_refuses_near_or_past_publish_time(monkeypatch,
     }))
     item = {"id": "pub-2", "video_path": str(video),
             "publish_at": "2020-01-01T00:00:00+00:00"}
+    monkeypatch.setattr(publisher, "send_telegram_message", lambda message: True)
     monkeypatch.setattr(publisher, "build_authorized_client", lambda path: "client")
     monkeypatch.setattr(publisher, "claim_next_publication", lambda: item)
     failed = []
