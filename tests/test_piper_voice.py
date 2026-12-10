@@ -16,7 +16,7 @@ def test_downloads_voice_once_and_synthesizes(monkeypatch, tmp_path):
     calls = []
     def fake_run(args, timeout):
         calls.append(args)
-        Path(args[args.index("--output-file") + 1]).write_bytes(b"wav")
+        Path(args[args.index("-f") + 1]).write_bytes(b"wav")
         class Result: returncode=0; stderr=""; stdout=""
         return Result()
     monkeypatch.setattr(provider, "_run", fake_run)
