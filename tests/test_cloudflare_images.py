@@ -104,3 +104,21 @@ def test_daily_budget_blocks_request_before_cloudflare(monkeypatch, tmp_path):
     provider = CloudflareFluxImageProvider(account_id="a", api_token="b")
     with pytest.raises(DailyImageBudgetExceeded, match="cap reached"):
         provider.generate_scene("A haunted house", str(tmp_path / "unused.jpg"))
+
+
+def test_cloudflare_daily_quota_error_is_deferred(monkeypatch, tmp_path):
+    import io
+    import urllib.error
+    import app.cloudflare_images as module
+    from app.usage import DailyImageBudgetExceeded
+
+    monkeypatch.setattr(module, "reserve_image_slot", lambda limit: None)
+    error = urllib.error.HTTPError(
+        "https://api.cloudflare.com", 429, "quota", {}, io.BytesIO(
+            b'{"errors":[{"message":"daily free allocation of 10,000 neurons exhausted"}]}'
+        )
+    )
+    monkeypatch.setattr(module, "urlopen", lambda *a, **k: (_ for _ in ()).throw(error))
+    provider = CloudflareFluxImageProvider(account_id="a", api_token="b")
+    with pytest.raises(DailyImageBudgetExceeded, match="daily free neuron allocation"):
+        provider.generate_scene("A haunted house", str(tmp_path / "unused.jpg"))
