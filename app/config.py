@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     cloudflare_api_token: str = ""
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"
     cloudflare_image_steps: int = 4
+    cloudflare_daily_image_limit: int = 80
     piper_voice_id: str = "en_US-john-medium"
     piper_data_dir: str = "/data/voices"
     piper_timeout_seconds: int = 180
