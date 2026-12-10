@@ -32,6 +32,7 @@ def _worker_request(path: str, method: str = "GET", payload: dict | None = None)
         headers={
             "Authorization": f"Bearer {settings.worker_action_secret}",
             "Content-Type": "application/json",
+            "User-Agent": "HorrorStudioAutomation/1.0 (+https://github.com/mrluvy1-stack/horror-studio-automation)",
         },
         method=method,
     )
@@ -120,12 +121,6 @@ def _preview_story(kind: str) -> dict:
         "scenes": [
             {
                 "narration": narration,
-                "voice_segments": (
-                    [
-                        {"text": "A whisper came from inside the bedroom:", "voice": "narrator"},
-                        {"text": "'Let me out.'", "voice": "creature"},
-                    ] if index == 4 else [{"text": narration, "voice": "narrator"}]
-                ),
                 "image_prompt": image_prompt,
                 "duration": duration,
                 "sound_effect_prompt": (
