@@ -67,3 +67,6 @@ The workflow is dispatched by the Worker with a job ID, content type, and schedu
 - The GitHub runner is temporary; video assets are removed only after YouTube returns a video ID. The story metadata is retained in the runner workspace only for the duration of the run unless explicitly uploaded as an artifact.
 - A production run that does not report back within three hours is marked failed for manual inspection; it is not automatically re-dispatched because the YouTube upload might already have succeeded.
 - Cloudflare Worker/D1 free-plan quotas and GitHub Actions included minutes still apply. Private-repository Actions usage must be monitored after the repository is made private.
+
+
+**Important for unattended publishing:** if the Google OAuth consent screen is an External app left in **Testing**, Google expires refresh tokens after 7 days for scopes beyond basic profile/email. That would stop scheduled uploads until you authorize again. Before relying on daily automation, change the app publishing status to **In production**. Google may show an unverified-app warning or require verification depending on the app's use and audience. See Google's [refresh-token rules](https://developers.google.com/identity/protocols/oauth2#expiration) and [production-readiness guidance](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview).
