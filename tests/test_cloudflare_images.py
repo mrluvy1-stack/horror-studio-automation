@@ -77,5 +77,13 @@ def test_generates_and_writes_image(monkeypatch, tmp_path):
     assert provider.generate_scene("A cinematic haunted mansion", str(output)) == str(output)
     assert output.read_bytes() == JPEG
     assert captured["url"].endswith("/ai/run/@cf/black-forest-labs/flux-1-schnell")
-    assert captured["body"] == {"prompt": "A cinematic haunted mansion", "steps": 4}
+    assert captured["body"] == {"prompt": "A cinematic haunted mansion", "num_steps": 4}
     assert captured["authorization"] == "Bearer secret"
+
+
+def test_uses_configured_step_count(monkeypatch):
+    import app.cloudflare_images as module
+
+    monkeypatch.setattr(module.settings, "cloudflare_image_steps", 6)
+    provider = CloudflareFluxImageProvider(account_id="a", api_token="b")
+    assert provider.steps == 6
