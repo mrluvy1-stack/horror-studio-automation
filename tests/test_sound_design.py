@@ -1,6 +1,8 @@
 from pathlib import Path
 import pytest
-from app.sound_design import generate_horror_ambience
+from app.sound_design import (
+    generate_horror_ambience, generate_scene_sfx, mix_narration_with_sfx,
+)
 
 
 def test_ambience_generates_original_audio_with_ffmpeg(monkeypatch, tmp_path):
