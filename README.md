@@ -6,7 +6,7 @@ Telegram-controlled production backend for Horror Studio.
 The repository now contains a connected story → image → local narration → FFmpeg rendering pipeline and separate production/publication queues. It is still not deployed or end-to-end verified: credentials, a persistent host, YouTube OAuth, scheduled uploader execution, and live provider tests remain outstanding. Never commit secrets.
 
 ## Design
-FastAPI health/schedule API; Telegram control bot; SQLite ledger; APScheduler; FFmpeg image/narration assembly; YouTube Data API upload adapter. Production and publishing queues are designed as separate concerns.
+FastAPI health/schedule API; Telegram control bot; SQLite ledger; FFmpeg image/narration assembly; Gemini story generation; Cloudflare image generation; local Piper voice; separate production and publication queues; dedicated scheduled YouTube publisher service.
 
 ## Image generation
 The image adapter uses Cloudflare Workers AI REST API with `@cf/black-forest-labs/flux-1-schnell`. Configure `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` privately in the deployment environment. The adapter saves generated image bytes and fails closed on API errors. Check the Cloudflare dashboard and current model pricing/limits before setting an image budget; usage depends on model and settings. The adapter defaults to 4 steps.
@@ -27,6 +27,6 @@ The production pipeline retains scripts and generated assets on failure. It rend
 - The worker fills a two-day production horizon from the configured publication schedule, prevents duplicate slots, and stages each verified render in the separate publication queue while continuing with the next job.
 
 ## Run
-Copy .env.example to .env, add secrets privately, then run docker compose up --build -d. Persistent /data storage is required. Configure YouTube OAuth and Telegram allowlist before enabling publishing.
+Copy .env.example to .env, add secrets privately, then run docker compose up --build -d. Persistent /data storage is required. Configure YouTube OAuth and the Telegram allowlist before enabling publishing. The publisher requires a valid owner OAuth token at YOUTUBE_TOKEN_FILE. YouTube's API requires scheduled videos to be private; a publishAt time in the past can publish immediately, so the app rejects near-due uploads. See https://developers.google.com/youtube/data/reference/rest/v3/videos.
 
 Free hosts may sleep, limit storage, or disallow long FFmpeg jobs. Verify current terms and quotas. Check commercial-use licenses for every generation provider. The application intentionally does not publish until credentials and a validated render are present.
