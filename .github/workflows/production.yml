@@ -49,7 +49,7 @@ jobs:
       APP_TIMEZONE: Africa/Lagos
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.8-flash
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: 587391bbd1e6e70cf41664f89cd25985
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_IMAGE_MODEL: "@cf/black-forest-labs/flux-1-schnell"
       CLOUDFLARE_IMAGE_STEPS: "4"
@@ -73,6 +73,8 @@ jobs:
       - name: Produce and schedule video
         run: |
           mkdir -p "$RUNNER_TEMP/piper-voices" "$RUNNER_TEMP/horror-studio"
+          TEST_ONLY_ARGS=()
+          if [ "$JOB_TEST_ONLY" = "true" ]; then TEST_ONLY_ARGS+=(--test-only); fi
           docker run --rm \
             -v "$RUNNER_TEMP:/runner-temp" \
             -e JOB_ID -e JOB_KIND -e JOB_PUBLISH_AT -e JOB_PROMPT -e JOB_TEST_ONLY \
@@ -85,7 +87,7 @@ jobs:
             -e YOUTUBE_TOKEN_FILE -e JOB_WORKSPACE_ROOT -e QUEUE_DB_PATH \
             horror-studio-production \
             python -m app.run_job \
-              --job-id "$JOB_ID" --kind "$JOB_KIND" --publish-at "$JOB_PUBLISH_AT" --prompt "$JOB_PROMPT" ${JOB_TEST_ONLY:+$([ "$JOB_TEST_ONLY" = "true" ] && echo --test-only)}
+              --job-id "$JOB_ID" --kind "$JOB_KIND" --publish-at "$JOB_PUBLISH_AT" --prompt "$JOB_PROMPT" "${TEST_ONLY_ARGS[@]}"
       - name: Upload test video preview
         if: inputs.test_only && success()
         uses: actions/upload-artifact@v4
