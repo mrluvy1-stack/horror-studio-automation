@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.config import settings
+from app.usage import reserve_image_slot
 
 log = logging.getLogger("horror.images")
 
@@ -59,6 +60,8 @@ class CloudflareFluxImageProvider:
         )
         # Workers AI's documented image input field is num_steps (not steps).
         body = json.dumps({"prompt": prompt, "num_steps": self.steps}).encode("utf-8")
+        # Reserve against the UTC daily cap before making a billable inference request.
+        reserve_image_slot(settings.cloudflare_daily_image_limit)
         request = Request(
             url,
             data=body,
