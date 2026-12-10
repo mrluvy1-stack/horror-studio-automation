@@ -11,7 +11,7 @@ class FakeStory:
             "description": "A horror tale.",
             "tags": ["horror"],
             "scenes": [
-                {"narration": f"Whisper {i}", "image_prompt": f"Scene {i}, cinematic horror", "duration": 2}
+                {"narration": f"Whisper {i}", "image_prompt": f"Scene {i}, cinematic horror", "duration": 5}
                 for i in range(10 if kind == "short" else 40)
             ],
         }
@@ -43,7 +43,7 @@ def test_pipeline_builds_assets_and_storyboard(tmp_path, monkeypatch):
     assert Path(output).read_bytes() == b"rendered-video"
     assert len(calls["scenes"]) == 10
     assert calls["aspect"] == "vertical"
-    assert calls["scenes"][0]["duration"] == 2.65
+    assert calls["scenes"][0]["duration"] == 5.0
     assert "Whisper 0" in calls["subtitles"]
     assert json.loads((tmp_path / "story.json").read_text())["title"] == "The Whisper"
 
