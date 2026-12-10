@@ -69,6 +69,8 @@ def test_generates_and_writes_image(monkeypatch, tmp_path):
         captured["authorization"] = request.get_header("Authorization")
         return FakeResponse(payload)
 
+    reserved = []
+    monkeypatch.setattr(module, "reserve_image_slot", lambda limit: reserved.append(limit))
     monkeypatch.setattr(module, "urlopen", fake_urlopen)
     output = tmp_path / "scene-01.jpg"
     provider = CloudflareFluxImageProvider(
@@ -79,6 +81,7 @@ def test_generates_and_writes_image(monkeypatch, tmp_path):
     assert captured["url"].endswith("/ai/run/@cf/black-forest-labs/flux-1-schnell")
     assert captured["body"] == {"prompt": "A cinematic haunted mansion", "num_steps": 4}
     assert captured["authorization"] == "Bearer secret"
+    assert reserved == [module.settings.cloudflare_daily_image_limit]
 
 
 def test_uses_configured_step_count(monkeypatch):
@@ -87,3 +90,17 @@ def test_uses_configured_step_count(monkeypatch):
     monkeypatch.setattr(module.settings, "cloudflare_image_steps", 6)
     provider = CloudflareFluxImageProvider(account_id="a", api_token="b")
     assert provider.steps == 6
+
+
+
+def test_daily_budget_blocks_request_before_cloudflare(monkeypatch, tmp_path):
+    import app.cloudflare_images as module
+    from app.usage import DailyImageBudgetExceeded
+
+    monkeypatch.setattr(module, "reserve_image_slot",
+                        lambda limit: (_ for _ in ()).throw(DailyImageBudgetExceeded("cap reached")))
+    monkeypatch.setattr(module, "urlopen",
+                        lambda *a, **k: pytest.fail("Cloudflare must not be called over budget"))
+    provider = CloudflareFluxImageProvider(account_id="a", api_token="b")
+    with pytest.raises(DailyImageBudgetExceeded, match="cap reached"):
+        provider.generate_scene("A haunted house", str(tmp_path / "unused.jpg"))
