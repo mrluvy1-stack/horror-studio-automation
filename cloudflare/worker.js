@@ -357,6 +357,14 @@ async function markJobUploaded(request, env, jobId) {
   await dispatchNextJob(env);
   return json({ ok: true });
 }
+async function getJob(request, env, jobId) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const row = await env.DB.prepare(
+    "SELECT id,kind,publish_at,status,story_json FROM jobs WHERE id=?"
+  ).bind(jobId).first();
+  if (!row) return json({ error: "job_not_found" }, 404);
+  return json(row);
+}
 async function completeJob(request, env, jobId) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
