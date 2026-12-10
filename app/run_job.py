@@ -166,7 +166,7 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
                 data_dir=settings.piper_data_dir,
                 timeout=settings.piper_timeout_seconds,
             ),
-            progress_callback=lambda percent, message: report_progress(job_id, percent, message),
+            progress_callback=None if test_only else (lambda percent, message: report_progress(job_id, percent, message)),
         )
         video_path = Path(pipeline.produce(
             {"kind": kind, "payload": {"prompt": prompt}},
