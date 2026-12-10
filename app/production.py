@@ -1,11 +1,8 @@
-"""End-to-end storyboard production orchestration.
-
-The voice engine is injected deliberately: no unlicensed hosted voice service is
-silently selected. The pipeline keeps all assets when any stage fails.
-"""
+"""End-to-end storyboard production orchestration."""
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from app.render import probe_media, render_storyboard, render_thumbnail
@@ -35,6 +32,35 @@ class ProductionPipeline:
             except Exception:
                 pass
 
+    def _synthesize_scene_voice(self, scene: dict, destination: Path, workspace: Path, index: int):
+        segments = scene.get("voice_segments") or [{"text": scene["narration"], "voice": "narrator"}]
+        if len(segments) == 1:
+            self.voice_provider.synthesize(
+                segments[0]["text"], str(destination), voice=segments[0]["voice"]
+            )
+            return
+        segment_paths = []
+        for part_index, segment in enumerate(segments, start=1):
+            part_path = workspace / f"scene-{index:03d}-voice-{part_index:02d}.wav"
+            if not part_path.is_file() or part_path.stat().st_size == 0:
+                self.voice_provider.synthesize(
+                    segment["text"], str(part_path), voice=segment["voice"]
+                )
+            segment_paths.append(part_path)
+        concat_file = workspace / f"scene-{index:03d}-voice-concat.txt"
+        concat_file.write_text(
+            "".join(f"file '{path.as_posix()}'\n" for path in segment_paths),
+            encoding="utf-8",
+        )
+        temporary = destination.with_name(destination.stem + ".partial.wav")
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+            "-c:a", "pcm_s16le", "-ar", "44100", str(temporary),
+        ], check=True, capture_output=True, text=True, timeout=180)
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise ProductionError("Could not join narrator and character voice segments.")
+        temporary.replace(destination)
+
     def produce(self, job: dict, workspace: str | Path) -> str:
         kind = job.get("kind")
         if kind not in {"short", "longform"}:
@@ -55,9 +81,7 @@ class ProductionPipeline:
         self._progress(10, "Storyboard ready; generating scenes")
         if not story_file.is_file():
             temporary_story = story_file.with_suffix(".json.tmp")
-            temporary_story.write_text(
-                json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+            temporary_story.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary_story.replace(story_file)
 
         scenes = []
@@ -71,7 +95,7 @@ class ProductionPipeline:
             if not image_path.is_file() or image_path.stat().st_size == 0:
                 self.image_provider.generate_scene(scene["image_prompt"], str(image_path))
             if not audio_path.is_file() or audio_path.stat().st_size == 0:
-                self.voice_provider.synthesize(scene["narration"], str(audio_path), voice="narrator")
+                self._synthesize_scene_voice(scene, audio_path, workspace, index)
             if not image_path.is_file() or image_path.stat().st_size == 0:
                 raise ProductionError(f"Image provider did not create scene {index}.")
             if not audio_path.is_file() or audio_path.stat().st_size == 0:
@@ -85,11 +109,7 @@ class ProductionPipeline:
                 generate_scene_sfx(scene["sound_effect_prompt"], duration, sfx_path)
             if not mixed_audio_path.is_file() or mixed_audio_path.stat().st_size == 0:
                 mix_narration_with_sfx(audio_path, sfx_path, mixed_audio_path)
-            scenes.append({
-                "image": str(image_path),
-                "audio": str(mixed_audio_path),
-                "duration": duration,
-            })
+            scenes.append({"image": str(image_path), "audio": str(mixed_audio_path), "duration": duration})
             subtitle_entries.append((elapsed, elapsed + duration, scene["narration"]))
             elapsed += duration
             self._progress(10 + int(index / len(story["scenes"]) * 75),
@@ -101,25 +121,18 @@ class ProductionPipeline:
             raise ProductionError("Narration makes this long-form video exceed 12 minutes.")
 
         subtitle_path = workspace / "captions.srt"
-        subtitle_path.write_text(
-            self._make_srt(subtitle_entries), encoding="utf-8"
-        )
+        subtitle_path.write_text(self._make_srt(subtitle_entries), encoding="utf-8")
         output_path = workspace / "final.mp4"
         aspect = "vertical" if kind == "short" else "horizontal"
         ambience_path = workspace / "horror-ambience.wav"
         generate_horror_ambience(elapsed, ambience_path)
         self._progress(88, "Rendering video and captions")
-        self.renderer(
-            scenes, output_path, aspect=aspect,
-            music=ambience_path, subtitles=subtitle_path,
-        )
+        self.renderer(scenes, output_path, aspect=aspect, music=ambience_path, subtitles=subtitle_path)
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise ProductionError("Renderer did not produce a non-empty final video.")
         if kind == "longform":
             self._progress(97, "Creating long-form thumbnail")
-            render_thumbnail(
-                workspace / "scene-001.jpg", story["title"], workspace / "thumbnail.jpg"
-            )
+            render_thumbnail(workspace / "scene-001.jpg", story["title"], workspace / "thumbnail.jpg")
         self._progress(100, "Video passed media checks")
         return str(output_path)
 
@@ -134,7 +147,5 @@ class ProductionPipeline:
         blocks = []
         for index, (start, end, text) in enumerate(entries, start=1):
             safe_text = str(text).replace("-->", "→")
-            blocks.append(
-                f"{index}\n{stamp(start)} --> {stamp(end)}\n{safe_text}"
-            )
+            blocks.append(f"{index}\n{stamp(start)} --> {stamp(end)}\n{safe_text}")
         return "\n\n".join(blocks) + "\n"
