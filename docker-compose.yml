@@ -27,5 +27,15 @@ services:
     volumes:
       - studio-data:/data
       - ./secrets:/secrets:ro
+  publisher:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    command: ["python","-m","app.publisher"]
+    volumes:
+      - studio-data:/data
+      - ./secrets:/secrets:ro
+    depends_on:
+      - worker
 volumes:
   studio-data:
