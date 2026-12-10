@@ -13,12 +13,21 @@
 - [x] Protected API endpoints for queue inspection and job creation
 - [x] Cloudflare Workers AI FLUX.1 schnell REST image-provider adapter
 - [x] Cloudflare image-provider unit tests authored
-- [x] Add separate persistent YouTube publication queue with timezone-aware due-time claiming and retry state\n- [x] Add Telegram /publish queue inspection command\n- [x] Add YouTube scheduled-upload metadata and optional thumbnail upload\n- [x] Add opt-in temporary asset cleanup gated on confirmed YouTube video ID\n- [x] Fix pytest import path and add automated tests for cleanup, publication queue, and upload scheduling\n- [ ] Confirm latest full test suite passes
-- [ ] Connect queue worker to complete story/image/voice/render/QA pipeline
+- [x] Add separate persistent YouTube publication queue with timezone-aware due-time claiming and retry state
+- [x] Add Telegram /publish queue inspection command
+- [x] Add YouTube scheduled-upload metadata and optional thumbnail upload
+- [x] Add opt-in temporary asset cleanup gated on confirmed YouTube video ID
+- [x] Fix pytest import path and add automated tests for cleanup, publication queue, and upload scheduling
+- [x] Add Gemini story generation and strict storyboard validation
+- [x] Add local Piper TTS provider with a commercial-use voice allowlist
+- [x] Connect worker to story → image → narration → FFmpeg rendering pipeline
+- [x] Fix subtitle rendering so narration audio is retained
+- [ ] Confirm latest full test suite passes
+- [x] Connect queue worker to story/image/voice/render/QA pipeline
 - [ ] Implement actual scheduled uploader for ready jobs only
 - [ ] Telegram dashboard: queue progress, failures, upload receipts
 - [ ] Implement daily image usage monitoring / budget guard
-- [ ] Integrate text and voice providers with commercial-use rights
+- [x] Integrate Gemini story generation and local Piper narration with an approved voice
 - [ ] Complete YouTube OAuth from owner's Google account
 - [ ] Deploy on persistent compute with FFmpeg and durable storage
 - [ ] End-to-end test private upload and scheduled publication
