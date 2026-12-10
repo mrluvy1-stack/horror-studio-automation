@@ -61,23 +61,6 @@ def validate_storyboard(data: dict, kind: str) -> dict:
         sound_effect_prompt = scene.get("sound_effect_prompt") or "subtle eerie wind with a distant low rumble"
         if not isinstance(sound_effect_prompt, str):
             raise StoryGenerationError(f"Scene {index} sound_effect_prompt must be text.")
-        raw_segments = scene.get("voice_segments")
-        voice_segments = []
-        if raw_segments is not None:
-            if not isinstance(raw_segments, list) or not raw_segments:
-                raise StoryGenerationError(f"Scene {index} voice_segments must be a non-empty list.")
-            for segment in raw_segments:
-                if not isinstance(segment, dict):
-                    raise StoryGenerationError(f"Scene {index} voice segment must be an object.")
-                segment_text = segment.get("text")
-                segment_voice = segment.get("voice", "narrator")
-                if not isinstance(segment_text, str) or not segment_text.strip():
-                    raise StoryGenerationError(f"Scene {index} voice segment text is required.")
-                if segment_voice not in {"narrator", "female", "creature"}:
-                    raise StoryGenerationError(f"Scene {index} has an unsupported voice role.")
-                voice_segments.append({"text": segment_text.strip(), "voice": segment_voice})
-            if " ".join(x["text"] for x in voice_segments).strip() != narration.strip():
-                raise StoryGenerationError(f"Scene {index} voice segments must match narration in spoken order.")
         normalized_scene = {
             "narration": narration.strip(),
             "sound_effect_prompt": sound_effect_prompt.strip()[:500],
@@ -89,8 +72,6 @@ def validate_storyboard(data: dict, kind: str) -> dict:
             )[:2048],
             "duration": duration,
         }
-        if voice_segments:
-            normalized_scene["voice_segments"] = voice_segments
         normalized.append(normalized_scene)
     total_duration = sum(scene["duration"] for scene in normalized)
     if kind == "short" and not 30 <= total_duration <= 60:
@@ -127,12 +108,11 @@ Return ONLY valid JSON, with exactly these top-level fields:
 "setting_bible" (fixed setting details), and "scenes" (array).
 Create {scene_count} scenes. For Shorts, use 3–4.5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
 "narration" (the complete spoken words for that scene, in reading order),
-"voice_segments" (optional ordered array of {{"text": spoken words, "voice": "narrator"|"female"|"creature"}}; use narrator for storytelling, female for a clearly female character, and creature for demons/monsters/ghosts; split dialogue out of narration and preserve exact spoken order),
 "image_prompt" (one detailed cinematic image prompt, visually consistent characters,
 setting, lighting and style; no text or lettering in the image),
 "duration" (number of seconds, between 1 and 30),
 "sound_effect_prompt" (brief, specific sound cue such as wardrobe scratching, wet footsteps, demonic growl, breath, whisper, chain drag, impact or wind; no music),
-Write dialogue as distinct voice_segments in exact spoken order. Keep the narrator as the continuous storyteller, but switch to a different performed voice for character dialogue: use a deep, unsettling creature voice for demons/monsters/ghosts and a distinct female voice for female characters. Do not write dialogue as a separate off-screen speaker; it is still the narrator performing the character. Add a specific foreground sound cue when the scene needs one, while preserving a continuous eerie music bed in the final mix. For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent.
+Use ONE consistent narrator voice for all narration and all quoted character dialogue. Never request, label, or generate separate character voices. Dialogue remains part of the narrator's spoken narration. Add specific nonverbal horror sound effects when appropriate (for example: nonverbal growls, breath, whispers without intelligible words, scratching, wet footsteps, chain drag, impacts, bells, creaks, wind and rain). Sound effects must not speak words or replace narration. Preserve a continuous eerie music bed in the final mix. For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent.
 Creator brand: HORROR STUDIO. Do not mention AI.
 User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a worldwide audience."}
 """
