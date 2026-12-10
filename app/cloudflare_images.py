@@ -96,7 +96,9 @@ class CloudflareFluxImageProvider:
         image_bytes = self._decode_image_response(payload)
         target = Path(destination)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(image_bytes)
+        temporary_target = target.with_name(target.name + ".partial")
+        temporary_target.write_bytes(image_bytes)
+        temporary_target.replace(target)
         log.info("Generated image saved to %s (%s bytes)", target, len(image_bytes))
         return str(target)
 
