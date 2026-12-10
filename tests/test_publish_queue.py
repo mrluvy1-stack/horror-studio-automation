@@ -1,110 +1,47 @@
-"""Separate durable queue for videos that have already passed production QA."""
-import json
-import sqlite3
-from datetime import datetime, timezone
-from app.queue import DB_PATH, _connect
+import pytest
+from app import publish_queue as pq
 
 
-def initialize_publish_queue():
-    with _connect() as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS publications (
-            id TEXT PRIMARY KEY,
-            production_job_id TEXT NOT NULL UNIQUE,
-            kind TEXT NOT NULL,
-            payload TEXT NOT NULL,
-            video_path TEXT NOT NULL,
-            publish_at TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'queued',
-            attempts INTEGER NOT NULL DEFAULT 0,
-            max_attempts INTEGER NOT NULL DEFAULT 3,
-            youtube_video_id TEXT,
-            error TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )""")
-        db.execute("CREATE INDEX IF NOT EXISTS idx_publications_due ON publications(status,publish_at)")
+def test_publication_queue_separate_from_production(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    item = pq.enqueue_publication("job-1", "short", {"title":"Night Visitor"},
+                                  "/tmp/night.mp4", "2026-12-11T20:00:00Z")
+    assert item["status"] == "queued"
+    assert pq.list_publications()[0]["production_job_id"] == "job-1"
 
 
-def enqueue_publication(production_job_id: str, kind: str, payload: dict,
-                        video_path: str, publish_at: str) -> dict:
-    from uuid import uuid4
-    if kind not in {"short", "longform"}:
-        raise ValueError("kind must be short or longform")
-    if not production_job_id or not video_path or not publish_at:
-        raise ValueError("production job, video path and publish time are required")
-    # Require timezone-aware ISO-8601 timestamps to avoid ambiguous schedules.
-    parsed = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValueError("publish_at must include a timezone")
-    now = datetime.now(timezone.utc).isoformat()
-    item = {
-        "id": str(uuid4()), "production_job_id": production_job_id,
-        "kind": kind, "payload": payload, "video_path": video_path,
-        "publish_at": parsed.astimezone(timezone.utc).isoformat(),
-        "status": "queued", "attempts": 0, "created_at": now,
-    }
-    with _connect() as db:
-        db.execute("""INSERT INTO publications
-            (id,production_job_id,kind,payload,video_path,publish_at,status,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?)""",
-            (item["id"], production_job_id, kind, json.dumps(payload), video_path,
-             item["publish_at"], "queued", now, now))
-    return item
+def test_publication_requires_timezone(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    with pytest.raises(ValueError, match="timezone"):
+        pq.enqueue_publication("job-2", "short", {}, "/tmp/a.mp4", "2026-12-11T10:00:00")
 
 
-def _decode(row):
-    item = dict(row)
-    item["payload"] = json.loads(item["payload"])
-    return item
+def test_duplicate_production_job_returns_existing_publication(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    args = ("job-3", "short", {}, "/tmp/a.mp4", "2026-12-11T10:00:00Z")
+    first = pq.enqueue_publication(*args)
+    second = pq.enqueue_publication(*args)
+    assert first["id"] == second["id"]
+    assert len(pq.list_publications()) == 1
 
 
-def claim_due_publication():
-    now = datetime.now(timezone.utc).isoformat()
-    with _connect() as db:
-        db.execute("BEGIN IMMEDIATE")
-        row = db.execute("""SELECT * FROM publications
-            WHERE status='queued' AND publish_at<=?
-            ORDER BY publish_at LIMIT 1""", (now,)).fetchone()
-        if row is None:
-            return None
-        db.execute("""UPDATE publications SET status='publishing',
-            attempts=attempts+1,updated_at=? WHERE id=? AND status='queued'""",
-            (now, row["id"]))
-        updated = db.execute("SELECT * FROM publications WHERE id=?", (row["id"],)).fetchone()
-        return _decode(updated)
+def test_claim_due_publication_skips_future_jobs(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    pq.enqueue_publication("future", "short", {}, "/tmp/a.mp4", "2099-12-11T10:00:00Z")
+    assert pq.claim_due_publication() is None
 
 
-def complete_publication(publication_id: str, youtube_video_id: str):
-    if not youtube_video_id:
-        raise ValueError("YouTube video ID is required")
-    with _connect() as db:
-        db.execute("""UPDATE publications SET status='published',
-            youtube_video_id=?,error=NULL,updated_at=?
-            WHERE id=? AND status='publishing'""",
-            (youtube_video_id, datetime.now(timezone.utc).isoformat(), publication_id))
-
-
-def fail_publication(publication_id: str, error: str):
-    with _connect() as db:
-        row = db.execute("SELECT attempts,max_attempts FROM publications WHERE id=?",
-                         (publication_id,)).fetchone()
-        if not row:
-            return
-        status = "queued" if row["attempts"] < row["max_attempts"] else "failed"
-        db.execute("UPDATE publications SET status=?,error=?,updated_at=? WHERE id=?",
-                   (status, str(error)[:2000], datetime.now(timezone.utc).isoformat(),
-                    publication_id))
-
-
-def list_publications(limit: int = 30):
-    with _connect() as db:
-        rows = db.execute("SELECT * FROM publications ORDER BY publish_at LIMIT ?",
-                          (min(max(limit, 1), 100),)).fetchall()
-        return [_decode(row) for row in rows]
-
-
-def recover_interrupted_publications() -> int:
-    with _connect() as db:
-        cur = db.execute("""UPDATE publications SET status='queued',updated_at=?
-            WHERE status='publishing'""", (datetime.now(timezone.utc).isoformat(),))
-        return cur.rowcount
+def test_publication_success_records_youtube_id(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.queue.DB_PATH", str(tmp_path / "studio.db"))
+    pq.initialize_publish_queue()
+    item = pq.enqueue_publication("job-4", "longform", {}, "/tmp/a.mp4",
+                                  "2020-01-01T10:00:00Z")
+    claimed = pq.claim_due_publication()
+    assert claimed["id"] == item["id"]
+    pq.complete_publication(item["id"], "yt123")
+    assert pq.list_publications()[0]["youtube_video_id"] == "yt123"
+    assert pq.list_publications()[0]["status"] == "published"
