@@ -41,9 +41,12 @@ def process_next_publication() -> bool:
         tags = story.get("tags") or []
         if not title or not description or not isinstance(tags, list):
             raise RuntimeError("Story metadata is incomplete; refusing upload.")
+        thumbnail = workspace / "thumbnail.jpg"
         result = upload_video(
             youtube, str(video_path), title, description, tags,
-            publish_at=item["publish_at"], workspace=str(workspace), cleanup=True,
+            publish_at=item["publish_at"],
+            thumbnail_path=str(thumbnail) if thumbnail.is_file() else None,
+            workspace=str(workspace), cleanup=True,
         )
         complete_publication(item["id"], result["id"])
         log.info("YouTube accepted scheduled video %s for %s", result["id"], item["publish_at"])
