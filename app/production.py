@@ -20,11 +20,20 @@ class ProductionError(RuntimeError):
 
 
 class ProductionPipeline:
-    def __init__(self, story_provider, image_provider, voice_provider, renderer=None):
+    def __init__(self, story_provider, image_provider, voice_provider, renderer=None,
+                 progress_callback=None):
         self.story_provider = story_provider
         self.image_provider = image_provider
         self.voice_provider = voice_provider
         self.renderer = renderer or render_storyboard
+        self.progress_callback = progress_callback
+
+    def _progress(self, percent: int, message: str):
+        if self.progress_callback:
+            try:
+                self.progress_callback(max(0, min(100, int(percent))), str(message)[:180])
+            except Exception:
+                pass
 
     def produce(self, job: dict, workspace: str | Path) -> str:
         kind = job.get("kind")
@@ -32,6 +41,7 @@ class ProductionPipeline:
             raise ProductionError("Production job kind must be short or longform.")
         workspace = Path(workspace).resolve()
         workspace.mkdir(parents=True, exist_ok=True)
+        self._progress(3, "Preparing horror storyboard")
         prompt = str((job.get("payload") or {}).get("prompt", "")).strip()
         story_file = workspace / "story.json"
         if story_file.is_file():
@@ -42,6 +52,7 @@ class ProductionPipeline:
         else:
             story = self.story_provider.generate_script(prompt, kind=kind)
         story = validate_storyboard(story, kind)
+        self._progress(10, "Storyboard ready; generating scenes")
         if not story_file.is_file():
             temporary_story = story_file.with_suffix(".json.tmp")
             temporary_story.write_text(
@@ -81,6 +92,8 @@ class ProductionPipeline:
             })
             subtitle_entries.append((elapsed, elapsed + duration, scene["narration"]))
             elapsed += duration
+            self._progress(10 + int(index / len(story["scenes"]) * 75),
+                           f"Scene {index}/{len(story['scenes'])} complete")
 
         if kind == "short" and elapsed > 60:
             raise ProductionError("Narration makes this Short exceed 60 seconds.")
@@ -95,6 +108,7 @@ class ProductionPipeline:
         aspect = "vertical" if kind == "short" else "horizontal"
         ambience_path = workspace / "horror-ambience.wav"
         generate_horror_ambience(elapsed, ambience_path)
+        self._progress(88, "Rendering video and captions")
         self.renderer(
             scenes, output_path, aspect=aspect,
             music=ambience_path, subtitles=subtitle_path,
@@ -102,9 +116,11 @@ class ProductionPipeline:
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise ProductionError("Renderer did not produce a non-empty final video.")
         if kind == "longform":
+            self._progress(97, "Creating long-form thumbnail")
             render_thumbnail(
                 workspace / "scene-001.jpg", story["title"], workspace / "thumbnail.jpg"
             )
+        self._progress(100, "Video passed media checks")
         return str(output_path)
 
     @staticmethod
