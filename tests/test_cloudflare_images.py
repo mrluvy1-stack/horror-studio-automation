@@ -79,7 +79,7 @@ def test_generates_and_writes_image(monkeypatch, tmp_path):
     assert provider.generate_scene("A cinematic haunted mansion", str(output)) == str(output)
     assert output.read_bytes() == JPEG
     assert captured["url"].endswith("/ai/run/@cf/black-forest-labs/flux-1-schnell")
-    assert captured["body"] == {"prompt": "A cinematic haunted mansion", "num_steps": 4}
+    assert captured["body"] == {"prompt": "A cinematic haunted mansion", "steps": 4}
     assert captured["authorization"] == "Bearer secret"
     assert reserved == [module.settings.cloudflare_daily_image_limit]
 
