@@ -55,7 +55,13 @@ def generate_scene_sfx(prompt: str, duration_seconds: float, destination: str | 
     cue = (prompt or "").lower()
     output = Path(destination)
     output.parent.mkdir(parents=True, exist_ok=True)
-    if any(word in cue for word in ("rain", "water", "dripping", "storm")):
+    if any(word in cue for word in ("demon", "growl", "monster", "creature", "roar")):
+        source = f"anoisesrc=color=brown:sample_rate=44100:amplitude=0.16:duration={duration}"
+        filters = "lowpass=f=240,highpass=f=35,tremolo=f=5:d=0.8,volume=0.38"
+    elif any(word in cue for word in ("whisper", "breathing", "breath", "scratch", "scraping")):
+        source = f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.11:duration={duration}"
+        filters = "highpass=f=180,lowpass=f=2400,tremolo=f=2.2:d=0.7,volume=0.28"
+    elif any(word in cue for word in ("rain", "water", "dripping", "storm")):
         source = f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.08:duration={duration}"
         filters = "highpass=f=500,lowpass=f=5000,volume=0.24"
     elif any(word in cue for word in ("heartbeat", "pulse", "throbbing")):
