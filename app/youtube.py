@@ -71,7 +71,7 @@ def upload_video(
         if scheduled.tzinfo is None or scheduled.utcoffset() is None:
             raise ValueError("Scheduled publication time must include a timezone.")
         if scheduled <= datetime.now(timezone.utc) + timedelta(minutes=15):
-            raise ValueError("YouTube scheduled publication must be at least 15 minutes in the future.")
+            raise ValueError("Our safety policy requires at least 15 minutes before the scheduled release to avoid an accidental immediate-public upload.")
         publish_at = scheduled.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         status = {
             "privacyStatus": "private",
