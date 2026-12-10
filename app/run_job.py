@@ -95,7 +95,7 @@ def _preview_story(kind: str) -> dict:
             ("Every night at 3:17, a bell rang inside Mara's locked bedroom.", "Rainy Victorian house at night, close view of an old brass bell beside a locked bedroom door"),
             ("She blamed the little brass key hanging by her front door. It never moved.", "Small antique brass key hanging alone on a hook beside the front door"),
             ("One night, she tied a red thread around the key to prove nobody touched it.", "Woman tying a thin red thread around an antique key on a wall hook"),
-            ("At 3:17, the bell rang. The red thread was still tied—but the key was gone.", "Empty wall hook with a cut red thread dangling, dark hallway"),
+            ("At 3:17, the bell rang. The red thread was still tied—but the key was gone.", "Empty wall hook with a loose red thread hanging beside it in a dim, quiet hallway"),
             ("A whisper came from inside the bedroom: 'Let me out.'", "Closed bedroom door in darkness, faint light beneath it"),
             ("Mara opened it. The room was empty, except for wet footprints leading to her mirror.", "Empty old bedroom with wet footprints ending at a tall antique mirror"),
             ("In the glass, her reflection held the missing key—and smiled before she did.", "Antique mirror showing a smiling reflection holding a brass key while real woman looks terrified"),
