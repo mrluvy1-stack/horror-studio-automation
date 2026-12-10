@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 
 from app.render import render_storyboard
-from app.sound_design import generate_horror_ambience
+from app.sound_design import (
+    generate_horror_ambience, generate_scene_sfx, mix_narration_with_sfx,
+)
 
 pytestmark = pytest.mark.skipif(
     not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
@@ -16,6 +18,8 @@ def test_real_ffmpeg_render_includes_video_voice_subtitles_and_ambience(tmp_path
     image = tmp_path / "still.png"
     voice = tmp_path / "voice.wav"
     ambience = tmp_path / "ambience.wav"
+    sfx = tmp_path / "scene-sfx.wav"
+    mixed_voice = tmp_path / "mixed-voice.wav"
     captions = tmp_path / "captions.srt"
     output = tmp_path / "final.mp4"
 
@@ -29,8 +33,10 @@ def test_real_ffmpeg_render_includes_video_voice_subtitles_and_ambience(tmp_path
     ], check=True, capture_output=True)
     captions.write_text("1\n00:00:00,000 --> 00:00:02,000\nDo not look behind you.\n")
     generate_horror_ambience(30, ambience)
+    generate_scene_sfx("distant rain and dripping water", 2, sfx)
+    mix_narration_with_sfx(voice, sfx, mixed_voice)
     result = render_storyboard(
-        [{"image": str(image), "audio": str(voice), "duration": 2}],
+        [{"image": str(image), "audio": str(mixed_voice), "duration": 2}],
         output, aspect="vertical", music=ambience, subtitles=captions,
     )
     assert output.is_file() and output.stat().st_size > 1000
