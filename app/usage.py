@@ -85,7 +85,15 @@ def reserve_image_slot(daily_limit: int, now: datetime | None = None) -> dict:
 def image_usage_snapshot(daily_limit: int, now: datetime | None = None) -> dict:
     limit = int(daily_limit)
     if settings.worker_base_url:
-        return _remote_request("GET", "/internal/usage")
+        remote = _remote_request("GET", "/internal/usage")
+        used = int(remote.get("images", remote.get("used", 0)))
+        remote_limit = int(remote.get("limit", limit))
+        return {
+            "utc_day": remote.get("utc_day", _day_key(now)),
+            "used": used,
+            "limit": remote_limit,
+            "remaining": max(0, remote_limit - used),
+        }
     day = _day_key(now)
     with _connect() as db:
         _initialize_usage_table(db)
