@@ -131,7 +131,7 @@ def render_thumbnail(image: str | Path, title: str, output: str | Path) -> str:
         "scale=1280:720:force_original_aspect_ratio=increase,"
         "crop=1280:720,eq=contrast=1.12:brightness=-0.06,"
         f"drawtext=fontfile={font}:textfile='{text_file}':"
-        "fontcolor=white:fontsize=50:line_spacing=8:"
+        "fontcolor=white:fontsize=50:line_spacing=8:expansion=none:"
         "box=1:boxcolor=black@0.58:boxborderw=22:"
         "x=(w-text_w)/2:y=h-text_h-48"
     )
