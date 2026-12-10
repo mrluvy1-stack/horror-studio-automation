@@ -79,6 +79,14 @@ class CloudflareFluxImageProvider:
                 payload = response.read()
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1000]
+            if exc.code == 429 and (
+                "daily free allocation" in detail.lower()
+                or "10,000 neurons" in detail.lower()
+            ):
+                from app.usage import DailyImageBudgetExceeded
+                raise DailyImageBudgetExceeded(
+                    "Cloudflare account daily free neuron allocation is exhausted; pause until UTC reset."
+                ) from exc
             raise CloudflareImageError(
                 f"Cloudflare Workers AI returned HTTP {exc.code}: {detail}"
             ) from exc
