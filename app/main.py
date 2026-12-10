@@ -3,6 +3,7 @@ import hmac
 import json
 import time
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import HTMLResponse
@@ -15,12 +16,13 @@ from app.schedule import upcoming_slots
 from app.queue import initialize, enqueue, list_jobs
 from app.youtube import SCOPES
 
-app = FastAPI(title="Horror Studio Automation", version="0.3.0")
-
-
-@app.on_event("startup")
-def startup():
+@asynccontextmanager
+async def lifespan(app):
     initialize()
+    yield
+
+
+app = FastAPI(title="Horror Studio Automation", version="0.3.0", lifespan=lifespan)
 
 
 @app.get("/health")
@@ -100,6 +102,11 @@ def youtube_oauth_start(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=503, detail="YouTube OAuth client JSON is missing from /secrets.")
     if not settings.youtube_oauth_redirect_uri:
         raise HTTPException(status_code=503, detail="Set YOUTUBE_OAUTH_REDIRECT_URI to the public callback URL.")
+    if not (
+        settings.youtube_oauth_redirect_uri.startswith("https://")
+        or settings.youtube_oauth_redirect_uri.startswith("http://localhost")
+    ):
+        raise HTTPException(status_code=503, detail="YouTube OAuth callback must use HTTPS (localhost is allowed for development).")
     try:
         flow = Flow.from_client_secrets_file(str(client_file), scopes=SCOPES)
         flow.redirect_uri = settings.youtube_oauth_redirect_uri
