@@ -41,3 +41,60 @@ def generate_horror_ambience(duration_seconds: float, destination: str | Path) -
     if not output.is_file() or output.stat().st_size == 0:
         raise SoundDesignError("FFmpeg did not create the horror ambience track.")
     return str(output)
+
+
+def generate_scene_sfx(prompt: str, duration_seconds: float, destination: str | Path) -> str:
+    """Render a restrained original effect bed selected from scene sound cues."""
+    duration = float(duration_seconds)
+    if not 1 <= duration <= 40:
+        raise ValueError("Scene sound-effect duration must be between 1 and 40 seconds.")
+    cue = (prompt or "").lower()
+    output = Path(destination)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if any(word in cue for word in ("rain", "water", "dripping", "storm")):
+        source = f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.08:duration={duration}"
+        filters = "highpass=f=500,lowpass=f=5000,volume=0.24"
+    elif any(word in cue for word in ("heartbeat", "pulse", "throbbing")):
+        source = f"sine=frequency=48:sample_rate=44100:duration={duration}"
+        filters = "tremolo=f=1.1:d=0.8,volume=0.22"
+    elif any(word in cue for word in ("impact", "knock", "footstep", "slam", "thud", "door")):
+        source = f"anoisesrc=color=white:sample_rate=44100:amplitude=0.2:duration={duration}"
+        filters = "lowpass=f=420,afade=t=out:st=0.15:d=0.8,volume=0.22"
+    elif any(word in cue for word in ("metal", "creak", "chain", "scrape")):
+        source = f"sine=frequency=310:sample_rate=44100:duration={duration}"
+        filters = "tremolo=f=3.5:d=0.75,lowpass=f=1400,volume=0.09"
+    else:
+        source = f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.04:duration={duration}"
+        filters = "highpass=f=100,lowpass=f=900,tremolo=f=0.12:d=0.6,volume=0.18"
+    temporary = output.with_name(output.stem + ".partial.wav")
+    temporary.unlink(missing_ok=True)
+    command = [
+        "ffmpeg", "-y", "-f", "lavfi", "-i", source,
+        "-af", filters, "-t", str(duration),
+        "-c:a", "pcm_s16le", "-ar", "44100", str(temporary),
+    ]
+    _run(command, temporary)
+    temporary.replace(output)
+    return str(output)
+
+
+def mix_narration_with_sfx(narration: str | Path, sfx: str | Path,
+                            destination: str | Path) -> str:
+    voice = Path(narration)
+    effect = Path(sfx)
+    output = Path(destination)
+    if not voice.is_file() or not effect.is_file():
+        raise FileNotFoundError("Narration and sound effect files are required for mixing.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(output.stem + ".partial.wav")
+    temporary.unlink(missing_ok=True)
+    command = [
+        "ffmpeg", "-y", "-i", str(voice), "-i", str(effect),
+        "-filter_complex",
+        "[0:a]volume=1.0[voice];[1:a]volume=0.18[sfx];"
+        "[voice][sfx]amix=inputs=2:duration=first:dropout_transition=1[out]",
+        "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "44100", str(temporary),
+    ]
+    _run(command, temporary)
+    temporary.replace(output)
+    return str(output)
