@@ -59,6 +59,10 @@ jobs:
       PIPER_VOICE_ID: en_US-john-medium
       PIPER_DATA_DIR: /runner-temp/piper-voices
       PIPER_TIMEOUT_SECONDS: "600"
+      FISH_API_KEY: ${{ secrets.FISH_API_KEY }}
+      FISH_MODEL: s3-pro-free
+      FISH_REFERENCE_ID: ${{ vars.FISH_REFERENCE_ID }}
+      FISH_TIMEOUT_SECONDS: "180"
       YOUTUBE_TOKEN_FILE: /runner-temp/youtube-token.json
       JOB_WORKSPACE_ROOT: /runner-temp/horror-studio
       QUEUE_DB_PATH: /runner-temp/horror-studio.db
@@ -98,6 +102,7 @@ jobs:
             -e CLOUDFLARE_IMAGE_MODEL -e CLOUDFLARE_IMAGE_STEPS -e CLOUDFLARE_DAILY_IMAGE_LIMIT \
             -e WORKER_BASE_URL -e WORKER_ACTION_SECRET \
             -e PIPER_VOICE_ID -e PIPER_DATA_DIR -e PIPER_TIMEOUT_SECONDS \
+            -e FISH_API_KEY -e FISH_MODEL -e FISH_REFERENCE_ID -e FISH_TIMEOUT_SECONDS \
             -e YOUTUBE_TOKEN_FILE -e JOB_WORKSPACE_ROOT -e QUEUE_DB_PATH \
             horror-studio-production \
             python -m app.run_job \
