@@ -24,8 +24,19 @@ jobs:
             echo "Required GitHub Actions secrets are missing."
             exit 1
           fi
-          response="$(curl --fail-with-body --silent --show-error \
+          response_file="$(mktemp)"
+          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
             --request POST \
             --header "Authorization: Bearer ${WORKER_ACTION_SECRET}" \
             "${WORKER_BASE_URL%/}/internal/telegram/set-webhook")"
-          echo "$response" | python -c 'import json,sys; d=json.load(sys.stdin); print("Telegram webhook registration:", d.get("description", d)); sys.exit(0 if d.get("ok") else 1)'
+          echo "Worker endpoint HTTP status: $http_code"
+          python - "$response_file" <<'PY'
+          import json,sys
+          try:
+              data=json.load(open(sys.argv[1]))
+          except Exception:
+              print("Worker returned a non-JSON response.")
+              sys.exit(1)
+          print("Telegram response:", data.get("description", data.get("error", "No description returned")))
+          sys.exit(0 if data.get("ok") is True else 1)
+          PY
