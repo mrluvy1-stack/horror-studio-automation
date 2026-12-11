@@ -82,7 +82,7 @@ async function ensureUpcomingJobs(env) {
     }
     for (const slot of slots) {
       const publishAt = localToUtc(date, slot.time, timezone);
-      if (publishAt.getTime() <= now.getTime() + UPLOAD_BUFFER_MS) continue;
+      if (publishAt.getTime() <= now.getTime()) continue;
       const key = `${date}:${slot.kind}:${slot.time}`;
       const id = crypto.randomUUID();
       const stamp = new Date().toISOString();
@@ -101,8 +101,8 @@ async function dispatchNextJob(env) {
   const cooldown = await env.DB.prepare("SELECT value FROM app_settings WHERE key='production_cooldown_until'").first();
   if (cooldown?.value && cooldown.value > now) return;
   const job = await env.DB.prepare(
-    "SELECT * FROM jobs WHERE status='queued' AND publish_at>? AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at LIMIT 1"
-  ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString(), now).first();
+    "SELECT * FROM jobs WHERE status='queued' AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at LIMIT 1"
+  ).bind(now).first();
   if (!job) return;
   const stamp = new Date().toISOString();
   // Atomic guard closes the race between overlapping cron/webhook invocations.
@@ -157,24 +157,13 @@ async function expireStuckJobs(env) {
       `Horror Studio production timed out for job ${row.id.slice(0,8)}. Check GitHub Actions before retrying.`);
   }
 }
-async function expireMissedJobs(env) {
-  const cutoff = new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString();
-  const now = new Date().toISOString();
-  const missed = await env.DB.prepare(
-    "SELECT id FROM jobs WHERE status='queued' AND publish_at<=? AND (available_at IS NULL OR available_at<=?)"
-  ).bind(cutoff, now).all();
-  for (const row of missed.results || []) {
-    await env.DB.prepare(
-      "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status='queued'"
-    ).bind("Not enough production lead time remains before the scheduled release; this slot was skipped.", now, row.id).run();
-    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
-      `Horror Studio skipped slot ${row.id.slice(0,8)} because there was not enough time to finish production safely.`);
-  }
+async function expireMissedJobs(_env) {
+  // Scheduled release times are targets, never production cutoffs.
+  // Queued jobs remain eligible until production can safely start.
 }
 async function runScheduler(env) {
   await ensureUpcomingJobs(env);
   await expireStuckJobs(env);
-  await expireMissedJobs(env);
   await dispatchNextJob(env);
 }
 async function scheduleSummary(env) {
@@ -504,7 +493,7 @@ async function completeJob(request, env, jobId) {
     const job = await env.DB.prepare("SELECT publish_at FROM jobs WHERE id=?").bind(jobId).first();
     const retryAt = new Date(body.retry_at);
     const publishAt = new Date(job?.publish_at || 0);
-    if (Number.isFinite(retryAt.getTime()) && publishAt.getTime() > retryAt.getTime() + UPLOAD_BUFFER_MS) {
+    if (Number.isFinite(retryAt.getTime())) {
       await env.DB.prepare("UPDATE jobs SET status='queued',available_at=?,error=?,story_json=?,started_at=NULL,progress_percent=0,progress_message='Paused until UTC reset',updated_at=? WHERE id=?")
         .bind(retryAt.toISOString(), String(body.error || "Daily image budget exhausted").slice(0,2000),
           body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
