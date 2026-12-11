@@ -94,18 +94,20 @@ async function ensureUpcomingJobs(env) {
   }
 }
 async function dispatchNextJob(env) {
+  // Production is deliberately single-file: never run two video jobs at once.
   const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending','approved')").first();
-  const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 1)));
-  if (Number(active?.n || 0) >= maxConcurrent) return;
+  if (Number(active?.n || 0) > 0) return;
   const now = new Date().toISOString();
   const job = await env.DB.prepare(
     "SELECT * FROM jobs WHERE status='queued' AND publish_at>? AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at LIMIT 1"
-  ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString(), new Date().toISOString()).first();
+  ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString(), now).first();
   if (!job) return;
   const stamp = new Date().toISOString();
-  await env.DB.prepare(
-    "UPDATE jobs SET status='processing',attempts=attempts+1,started_at=?,updated_at=?,error=NULL,progress_percent=0,progress_message='Starting production' WHERE id=? AND status='queued'"
+  // Atomic guard closes the race between overlapping cron/webhook invocations.
+  const claim = await env.DB.prepare(
+    "UPDATE jobs SET status='processing',attempts=attempts+1,started_at=?,updated_at=?,error=NULL,progress_percent=0,progress_message='Starting production' WHERE id=? AND status='queued' AND NOT EXISTS (SELECT 1 FROM jobs WHERE status IN ('processing','review_pending','approved'))"
   ).bind(stamp, stamp, job.id).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return;
   const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/production.yml/dispatches`;
   try {
     const response = await fetch(url, {
@@ -130,8 +132,6 @@ async function dispatchNextJob(env) {
       ).bind(status, `GitHub dispatch failed (${response.status}): ${detail}`, new Date().toISOString(), job.id).run();
       if (status === "failed") await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
         `Horror Studio could not start production after three attempts. Job ${job.id.slice(0,8)}.`);
-    } else {
-      await dispatchNextJob(env);
     }
   } catch (error) {
     const status = Number(job.attempts || 0) >= 3 ? "failed" : "queued";
@@ -404,6 +404,21 @@ async function youtubeToken(request, env) {
     expiry: new Date(token.expires_at).toISOString(),
   });
 }
+async function cooldownNextJob(env, completedJobId) {
+  const next = await env.DB.prepare(
+    "SELECT id,publish_at FROM jobs WHERE status='queued' AND id<>? ORDER BY publish_at LIMIT 1"
+  ).bind(completedJobId).first();
+  if (!next) return;
+  const nowMs = Date.now();
+  const hoursUntilRelease = (new Date(next.publish_at).getTime() - nowMs) / 3600000;
+  const waitHours = hoursUntilRelease >= 12 ? 5 : hoursUntilRelease >= 6 ? 2 : 1;
+  const availableAt = new Date(nowMs + waitHours * 3600000).toISOString();
+  await env.DB.prepare(
+    "UPDATE jobs SET available_at=CASE WHEN available_at IS NULL OR available_at<? THEN ? ELSE available_at END,updated_at=? WHERE id=? AND status='queued'"
+  ).bind(availableAt, availableAt, new Date().toISOString(), next.id).run();
+  await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+    `Horror Studio finished the previous job. The next video will start after a ${waitHours}-hour cooldown.`);
+}
 async function markJobUploaded(request, env, jobId) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
@@ -413,6 +428,7 @@ async function markJobUploaded(request, env, jobId) {
     .bind(body.youtube_video_id, body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
   await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
     `Horror Studio video accepted by YouTube: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "scheduled"}`);
+  await cooldownNextJob(env, jobId);
   await dispatchNextJob(env);
   return json({ ok: true });
 }
@@ -512,6 +528,7 @@ async function completeJob(request, env, jobId) {
     await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
       `Horror Studio production failed for job ${String(jobId).slice(0,8)}.\n${String(body.error || "Unknown error").slice(0,1000)}`);
   }
+  await cooldownNextJob(env, jobId);
   await dispatchNextJob(env);
   return json({ ok: true });
 }
