@@ -104,7 +104,7 @@ def send_review_video(job_id: str, video_path: Path, story: dict) -> None:
     for name, value in fields:
         chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode())
     chunks.append(
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"video\"; filename=\"{video_path.name}\"\r\nContent-Type: video/mp4\r\n\r\n".encode()
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"video\"; filename=\"{delivery_path.name}\"\r\nContent-Type: video/mp4\r\n\r\n".encode()
     )
     delivery_path = compress_for_telegram(video_path) if video_path.stat().st_size > 49 * 1024 * 1024 else video_path
     with delivery_path.open("rb") as handle:
