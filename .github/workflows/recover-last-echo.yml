@@ -1,0 +1,46 @@
+name: Recover Last Echo to Telegram
+
+on:
+  push:
+    paths:
+      - '.github/workflows/recover-last-echo.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  recover-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+      WORKER_ACTION_SECRET: ${{ secrets.WORKER_ACTION_SECRET }}
+    steps:
+      - name: Download the already-rendered video artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: horror-studio-failed-d94b5e51-3362-406f-a63d-4ac2506a56d7
+          repository: ${{ github.repository }}
+          run-id: 48756207665
+          github-token: ${{ github.token }}
+          path: recovered
+
+      - name: Send recovered video to Telegram review
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${WORKER_BASE_URL}"
+          test -n "${WORKER_ACTION_SECRET}"
+          video="$(find recovered -type f -name final.mp4 -print -quit)"
+          story="$(find recovered -type f -name story.json -print -quit)"
+          test -s "$video"
+          test -s "$story"
+          caption="$(jq -r '"HORROR STUDIO 🎬\\n" + (.title // "Horror short") + "\\n\\n" + (.description // "Ready for your review.")' "$story")"
+          curl --fail-with-body --silent --show-error --max-time 180 \
+            -H "Authorization: Bearer ${WORKER_ACTION_SECRET}" \
+            -F "video=@${video};type=video/mp4" \
+            -F "caption=${caption}" \
+            -F "story_json=$(cat "$story")" \
+            "${WORKER_BASE_URL%/}/internal/jobs/d94b5e51-3362-406f-a63d-4ac2506a56d7/recover-review-video"
+          echo "Telegram accepted the recovered video."
