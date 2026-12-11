@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     piper_voice_id: str = "en_US-john-medium"
     piper_data_dir: str = "/data/voices"
     piper_timeout_seconds: int = 180
+    fish_api_key: str = ""
+    fish_model: str = "s3-pro-free"
+    fish_reference_id: str = ""
+    fish_timeout_seconds: int = 180
     auto_queue_days: int = 2
     youtube_client_secrets_file: str = "/secrets/youtube-client-secret.json"
     youtube_token_file: str = "/data/youtube-token.json"
