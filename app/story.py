@@ -203,4 +203,31 @@ User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a 
             raise StoryGenerationError(
                 "Gemini story was not valid JSON; it will not enter production."
             ) from exc
-        return validate_storyboard(data, kind)
+        try:
+            return validate_storyboard(data, kind)
+        except StoryGenerationError as first_error:
+            # A single constrained repair attempt prevents a minor scene-count
+            # or formatting miss from failing an otherwise usable production.
+            repair_prompt = (
+                self._prompt(kind, prompt)
+                + "\\n\\nIMPORTANT CORRECTION: Your previous response failed validation: "
+                + str(first_error)
+                + f" Return a completely corrected JSON storyboard with exactly {('10 to 15' if kind == 'short' else '40 to 60')} scenes. "
+                + "Do not explain the correction. Ensure all required fields and total runtime rules are satisfied."
+            )
+            body["contents"] = [{"role": "user", "parts": [{"text": repair_prompt}]}]
+            repaired_payload = request_model(self.model)
+            repaired_raw = self._extract_text(repaired_payload)
+            repaired_raw = re.sub(r"^\\s*```(?:json)?\\s*|\\s*```\\s*$", "", repaired_raw, flags=re.I)
+            try:
+                repaired_data = json.loads(repaired_raw)
+            except json.JSONDecodeError as exc:
+                raise StoryGenerationError(
+                    "Gemini storyboard repair was not valid JSON; production stopped safely."
+                ) from exc
+            try:
+                return validate_storyboard(repaired_data, kind)
+            except StoryGenerationError as repair_error:
+                raise StoryGenerationError(
+                    f"Gemini storyboard failed validation after one repair attempt: {repair_error}"
+                ) from repair_error
