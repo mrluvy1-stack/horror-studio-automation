@@ -127,6 +127,8 @@ def _preview_story(kind: str) -> dict:
                 "sound_effect_prompt": (
                     "demonic whisper and deep creature growl from behind the bedroom door"
                     if index == 4 else
+                    "sharp mirror glass shatter, explosive crack, low impact thump, hundreds of bright glass shards scattering and tinkling across a wooden floor, short eerie room echo"
+                    if index == 8 else
                     "metallic bell ring and wardrobe-like wood creak, distant rain and wind"
                     if index in {0, 3, 5, 7} else
                     "rain on old windows, distant wind, low unsettling room tone"
