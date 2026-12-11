@@ -88,7 +88,7 @@ def render_storyboard(scenes: list[dict], output: Path, aspect: str = "vertical"
                 final_args += ["-stream_loop", "-1", "-i", music]
             filters = []
             if music is not None:
-                filters.append("[0:a]volume=1.0[voice];[1:a]volume=0.30[music];[music][voice]sidechaincompress=threshold=0.025:ratio=5:attack=25:release=650[ducked];[voice][ducked]amix=inputs=2:duration=first:dropout_transition=3,alimiter=limit=0.95[aout]")
+                filters.append("[0:a]volume=1.0,asplit=2[voice_sc][voice_mix];[1:a]volume=0.30[music];[music][voice_sc]sidechaincompress=threshold=0.025:ratio=5:attack=25:release=650[ducked];[voice_mix][ducked]amix=inputs=2:duration=first:dropout_transition=3,alimiter=limit=0.95[aout]")
             if subtitles is not None:
                 subpath = str(Path(subtitles).resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
                 filters.append(f"[0:v]subtitles='{subpath}'[vout]")
