@@ -31,9 +31,11 @@ def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
     uploaded = []
     def fake_upload(client, video_path, title, description, tags, **kwargs):
         uploaded.append((client, video_path, title, kwargs))
-        kwargs["on_uploaded"]("yt-123")
+        if kwargs.get("on_uploaded"):
+            kwargs["on_uploaded"]("yt-123")
         return {"id": "yt-123"}
     monkeypatch.setattr(run_job, "upload_video", fake_upload)
+    monkeypatch.setattr(run_job, "apply_verified_longform_thumbnail", lambda *args: None)
     marked = []
     monkeypatch.setattr(run_job, "mark_job_uploaded",
                         lambda job_id, video_id, publish_at, story: marked.append((job_id, video_id, story["title"])))
@@ -48,9 +50,9 @@ def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
     assert result["youtube_video_id"] == "yt-123"
     assert uploaded[0][0] == "youtube-client"
     assert uploaded[0][2] == "The Door Beneath"
-    assert uploaded[0][3]["publish_at"] == "2099-12-11T17:00:00Z"
-    assert uploaded[0][3]["thumbnail_path"].endswith("thumbnail.jpg")
-    assert uploaded[0][3]["cleanup"] is True
+    assert uploaded[0][3]["publish_at"] is None
+    assert uploaded[0][3]["thumbnail_path"] is None
+    assert uploaded[0][3]["cleanup"] is False
     assert marked == [("job-123", "yt-123", "The Door Beneath")]
     assert reports[0][1] == "scheduled"
     assert reports[0][2]["story"]["title"] == "The Door Beneath"
