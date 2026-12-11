@@ -16,6 +16,7 @@ from app.usage import DailyImageBudgetExceeded
 from app.story import GeminiStoryProvider
 from app.cloudflare_images import CloudflareFluxImageProvider
 from app.piper_voice import PiperVoiceProvider
+from app.fish_audio_voice import FishAudioVoiceProvider
 from app.production import ProductionPipeline
 from app.youtube import build_authorized_client, upload_video
 
@@ -169,14 +170,24 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
             # Validate owner consent before spending image-generation budget.
             build_authorized_client(str(token_path))
 
-        pipeline = ProductionPipeline(
-            GeminiStoryProvider(),
-            CloudflareFluxImageProvider(),
+        voice_provider = (
+            FishAudioVoiceProvider(
+                api_key=settings.fish_api_key,
+                model=settings.fish_model,
+                reference_id=settings.fish_reference_id,
+                timeout=settings.fish_timeout_seconds,
+            )
+            if settings.fish_api_key else
             PiperVoiceProvider(
                 voice_id=settings.piper_voice_id,
                 data_dir=settings.piper_data_dir,
                 timeout=settings.piper_timeout_seconds,
-            ),
+            )
+        )
+        pipeline = ProductionPipeline(
+            GeminiStoryProvider(),
+            CloudflareFluxImageProvider(),
+            voice_provider,
             progress_callback=None if test_only else (lambda percent, message: report_progress(job_id, percent, message)),
         )
         video_path = Path(pipeline.produce(
