@@ -94,7 +94,7 @@ async function ensureUpcomingJobs(env) {
   }
 }
 async function dispatchNextJob(env) {
-  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending')").first();
+  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending','approved')").first();
   const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 1)));
   if (Number(active?.n || 0) >= maxConcurrent) return;
   const now = new Date().toISOString();
