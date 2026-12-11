@@ -266,11 +266,15 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
             return {"job_id": job_id, "preview_video": str(video_path), "title": story["title"]}
         # The finished MP4 is sent to Telegram first. The runner waits here;
         # YouTube credentials are not fetched and no upload happens until approval.
-        send_review_video(job_id, video_path, story)
-        review = wait_for_review(job_id)
-        if review == "rejected":
-            report_job(job_id, "rejected", story=story)
-            return {"job_id": job_id, "status": "rejected", "uploaded": False}
+        settings_state = _worker_request("/internal/settings")
+        if not settings_state.get("auto_publish", False):
+            send_review_video(job_id, video_path, story)
+            review = wait_for_review(job_id)
+            if review == "rejected":
+                report_job(job_id, "rejected", story=story)
+                return {"job_id": job_id, "status": "rejected", "uploaded": False}
+        else:
+            log.info("Auto-publish is enabled by the channel owner; proceeding to YouTube scheduling.")
         token_path = fetch_youtube_credentials()
         youtube = build_authorized_client(str(token_path))
         thumbnail = workspace / "thumbnail.jpg"
