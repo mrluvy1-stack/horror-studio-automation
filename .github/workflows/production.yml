@@ -70,7 +70,7 @@ jobs:
         env:
           RAW_JOB_ID: ${{ inputs.job_id }}
         run: |
-          normalized="$(printf '%s' "$RAW_JOB_ID" | sed 's/[[:space:]]*$//; s/\\.$//')"
+          normalized="$(printf '%s' "$RAW_JOB_ID" | sed 's/[[:space:]]*$//; s/\.$//')"
           if [[ ! "$normalized" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then
             echo "Invalid job ID. Use 1–64 letters, numbers, or hyphens only."
             exit 1
