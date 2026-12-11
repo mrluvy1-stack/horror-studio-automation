@@ -6,7 +6,7 @@ Telegram-controlled production and publishing system for the Horror Studio YouTu
 The repository now contains the production pipeline, Cloudflare D1/Worker control-plane source, a GitHub Actions one-shot production workflow, and a separate Docker Compose alternative. The Worker and production workflow are **not deployed or end-to-end tested**. Live Gemini generation, Cloudflare image inference, Google OAuth, and a real YouTube scheduled upload still require owner credentials and a deployment. CI tests do not prove those external integrations work. Never commit secrets.
 
 ## Architecture
-The recommended no-paid-container path is Cloudflare Workers + D1 for Telegram, scheduling, durable job state, encrypted YouTube OAuth, and the daily image budget. The Worker dispatches a temporary GitHub Actions runner for each production job; the runner uses Piper and FFmpeg, uploads to YouTube with a future private `publishAt` time, and reports the YouTube ID back to D1. This avoids running FFmpeg inside a Worker or paying for Cloudflare Containers. See [Cloudflare setup](cloudflare/README.md).
+The recommended no-paid-container path is Cloudflare Workers + D1 for Telegram, scheduling, durable job state, encrypted YouTube OAuth, and the daily image budget. The Worker dispatches a temporary GitHub Actions runner for each production job; the runner uses Gemini, Piper and FFmpeg, sends the completed MP4 to the owner in Telegram, and waits for an explicit Approve or Reject action before any YouTube upload. Auto-publish is OFF by default and can only be enabled with `/autopublish on` in the owner-authorized Telegram chat. When approved (or when the owner explicitly enables auto-publish), the runner uploads to YouTube with a future private `publishAt` time and reports the YouTube ID back to D1. This avoids running FFmpeg inside a Worker or paying for Cloudflare Containers. See [Cloudflare setup](cloudflare/README.md).
 
 The repository also retains a Docker Compose path with FastAPI, Telegram polling, SQLite queues, a Python worker, and a scheduled YouTube publisher. That path requires a persistent container host and storage; it is not the preferred no-paid-host design.
 
@@ -38,7 +38,7 @@ FFmpeg assembles vertical Shorts and horizontal long-form videos with captions, 
 4. Add GitHub Actions secrets: `WORKER_BASE_URL`, `WORKER_ACTION_SECRET`, `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`.
 5. Configure a Google OAuth Web application with the Worker callback URL and enable YouTube Data API v3.
 6. Set the Telegram webhook using the protected Worker endpoint, then send `/auth` to the bot and approve YouTube access.
-7. Check `/status`, `/schedule`, `/queue`, `/publish`, and `/usage` in Telegram.
+7. Check `/status`, `/schedule`, `/queue`, `/publish`, and `/usage` in Telegram. Re-register the webhook after deploying review support so Telegram sends `callback_query` updates. Review actions are owner-ID restricted. Videos larger than Telegram's 50 MB bot upload limit are stopped and reported; no YouTube upload occurs.
 
 The Worker encrypts the YouTube refresh token in D1. If Google's OAuth consent screen is an External app left in **Testing**, refresh tokens expire after seven days for non-basic scopes; change publishing status to **In production** before relying on unattended publishing. Google may show an unverified-app warning or require verification depending on use. See Google's [refresh-token rules](https://developers.google.com/identity/protocols/oauth2#expiration).
 
