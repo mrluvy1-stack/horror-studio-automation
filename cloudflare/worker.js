@@ -515,6 +515,22 @@ async function completeJob(request, env, jobId) {
   await dispatchNextJob(env);
   return json({ ok: true });
 }
+async function ensureReviewWebhook(env) {
+  await ensureAppSettings(env);
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key='telegram_webhook_version'").first();
+  if (row?.value === "callback-updates-v1") return true;
+  const request = new Request("https://horror-studio.luvy.workers.dev/internal/telegram/set-webhook", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.WORKER_ACTION_SECRET}` },
+  });
+  const response = await setTelegramWebhook(request, env);
+  let result = {};
+  try { result = await response.json(); } catch (_) {}
+  if (!response.ok || !result.ok) return false;
+  await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('telegram_webhook_version','callback-updates-v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+    .bind(new Date().toISOString()).run();
+  return true;
+}
 async function setTelegramWebhook(request, env) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const origin = new URL(request.url).origin;
@@ -558,6 +574,14 @@ export default {
     return json({ error: "not_found" }, 404);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runScheduler(env));
+    ctx.waitUntil((async () => {
+      const webhookReady = await ensureReviewWebhook(env);
+      if (!webhookReady) {
+        await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+          "Horror Studio paused scheduling because Telegram review buttons could not be registered. No video will be uploaded without the review controls.");
+        return;
+      }
+      await runScheduler(env);
+    })());
   },
 };
