@@ -37,7 +37,7 @@ def generate_horror_ambience(duration_seconds: float, destination: str | Path) -
         "[3:a]lowpass=f=1200,volume=0.035[a3];"
         "[a0][a1][a2][a3]amix=inputs=4:duration=longest:normalize=0,"
         "aecho=0.8:0.72:700|1100:0.16|0.10,"
-        "tremolo=f=0.08:d=0.18,"
+        "tremolo=f=0.12:d=0.18,"
         f"afade=t=in:st=0:d={fade_in},"
         f"afade=t=out:st={fade_start}:d={fade_out},"
         "alimiter=limit=0.78[out]"
