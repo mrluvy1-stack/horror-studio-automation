@@ -426,6 +426,10 @@ async function sendReviewVideo(request, env, jobId) {
   if (video.size > 49 * 1024 * 1024) return json({ error: "telegram_video_limit", message: "Telegram bot upload limit is 50 MB. Reduce the rendered MP4 size and retry." }, 413);
   const row = await env.DB.prepare("SELECT status FROM jobs WHERE id=?").bind(jobId).first();
   if (!row || row.status !== "processing") return json({ error: "job_not_processing" }, 409);
+  let story = {};
+  try { story = JSON.parse(storyRaw); } catch (_) { return json({ error: "invalid_story_json" }, 400); }
+  await env.DB.prepare("UPDATE jobs SET status='review_pending',story_json=?,progress_percent=100,progress_message='Sending video to Telegram for approval',updated_at=? WHERE id=? AND status='processing'")
+    .bind(JSON.stringify(story), new Date().toISOString(), jobId).run();
   const outgoing = new FormData();
   outgoing.append("chat_id", String(env.TELEGRAM_ALLOWED_USER_ID));
   outgoing.append("video", video, video.name || "horror-studio-review.mp4");
@@ -437,11 +441,13 @@ async function sendReviewVideo(request, env, jobId) {
   ]] }));
   const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo`, { method: "POST", body: outgoing });
   const result = await response.json();
-  if (!response.ok || !result.ok) return json({ error: "telegram_delivery_failed", detail: String(result.description || response.statusText).slice(0,300) }, 502);
-  let story = {};
-  try { story = JSON.parse(storyRaw); } catch (_) { return json({ error: "invalid_story_json" }, 400); }
-  await env.DB.prepare("UPDATE jobs SET status='review_pending',story_json=?,progress_percent=100,progress_message='Video sent to Telegram for approval',updated_at=? WHERE id=? AND status='processing'")
-    .bind(JSON.stringify(story), new Date().toISOString(), jobId).run();
+  if (!response.ok || !result.ok) {
+    await env.DB.prepare("UPDATE jobs SET status='processing',progress_message='Telegram delivery failed',updated_at=? WHERE id=? AND status='review_pending'")
+      .bind(new Date().toISOString(), jobId).run();
+    return json({ error: "telegram_delivery_failed", detail: String(result.description || response.statusText).slice(0,300) }, 502);
+  }
+  await env.DB.prepare("UPDATE jobs SET progress_message='Video sent to Telegram for approval',updated_at=? WHERE id=? AND status='review_pending'")
+    .bind(new Date().toISOString(), jobId).run();
   return json({ ok: true, telegram_message_id: result.result?.message_id });
 }
 async function progressJob(request, env, jobId) {
