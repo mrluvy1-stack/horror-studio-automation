@@ -6,6 +6,7 @@ from app import run_job
 def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
     token = tmp_path / "token.json"
     token.write_text("{}")
+    monkeypatch.setattr(run_job, "_worker_request", lambda path, *args, **kwargs: {"auto_publish": True} if path == "/internal/settings" else {})
     monkeypatch.setattr(run_job, "fetch_youtube_credentials", lambda: token)
     monkeypatch.setattr(run_job, "build_authorized_client", lambda path: "youtube-client")
     monkeypatch.setattr(run_job, "GeminiStoryProvider", lambda: "story-provider")
