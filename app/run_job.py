@@ -66,22 +66,22 @@ def send_review_video(job_id: str, video_path: Path, story: dict) -> None:
     title = str(story.get("title", "Horror Studio video"))[:180]
     description = str(story.get("description", ""))[:450]
     hashtags = " ".join("#" + str(tag).strip().lstrip("#").replace(" ", "") for tag in story.get("tags", [])[:8])
-    caption = f"🎬 HORROR STUDIO — READY FOR REVIEW\\n{title}\\n\\n{description}\\n\\n{hashtags}\\n\\nWatch the video, then choose Approve & schedule or Reject below."
+    caption = f"🎬 HORROR STUDIO — READY FOR REVIEW\n{title}\n\n{description}\n\n{hashtags}\n\nWatch the video, then choose Approve & schedule or Reject below."
     fields = [
         ("caption", caption),
         ("story_json", json.dumps(story, ensure_ascii=False)),
     ]
     chunks = []
     for name, value in fields:
-        chunks.append(f"--{boundary}\\r\\nContent-Disposition: form-data; name=\"{name}\"\\r\\n\\r\\n{value}\\r\\n".encode())
+        chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode())
     chunks.append(
-        f"--{boundary}\\r\\nContent-Disposition: form-data; name=\"video\"; filename=\"{video_path.name}\"\\r\\nContent-Type: video/mp4\\r\\n\\r\\n".encode()
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"video\"; filename=\"{video_path.name}\"\r\nContent-Type: video/mp4\r\n\r\n".encode()
     )
     with video_path.open("rb") as handle:
         video_bytes = handle.read()
     if len(video_bytes) > 49 * 1024 * 1024:
         raise RuntimeError("The finished video exceeds Telegram's 50 MB bot upload limit. Reduce MP4 bitrate before review delivery.")
-    chunks.extend([video_bytes, f"\\r\\n--{boundary}--\\r\\n".encode()])
+    chunks.extend([video_bytes, f"\r\n--{boundary}--\r\n".encode()])
     payload = b"".join(chunks)
     request = Request(
         settings.worker_base_url.rstrip("/") + f"/internal/jobs/{job_id}/review-video",
