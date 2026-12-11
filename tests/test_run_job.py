@@ -53,7 +53,7 @@ def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
     assert uploaded[0][3]["publish_at"] is None
     assert uploaded[0][3]["thumbnail_path"] is None
     assert uploaded[0][3]["cleanup"] is False
-    assert marked == [("job-123", "yt-123", "The Door Beneath")]
+    assert marked == []  # completion is reported only after thumbnail verification
     assert reports[0][1] == "scheduled"
     assert reports[0][2]["story"]["title"] == "The Door Beneath"
 
