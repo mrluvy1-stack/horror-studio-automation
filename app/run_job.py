@@ -231,6 +231,61 @@ def _preview_story(kind: str) -> dict:
     }
 
 
+def apply_verified_longform_thumbnail(youtube, thumbnail_path: Path, video_id: str, publish_at: str) -> None:
+    """Repair/verify a long-form JPEG, set it, then release the private video."""
+    if not thumbnail_path.is_file() or thumbnail_path.stat().st_size < 4:
+        raise RuntimeError("Required long-form thumbnail is missing or empty.")
+    normalized = thumbnail_path.with_name("thumbnail-youtube.jpg")
+    last_error = None
+    for quality in (3, 6):
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error", "-i", str(thumbnail_path),
+            "-frames:v", "1", "-vf",
+            "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1",
+            "-q:v", str(quality), "-f", "image2", str(normalized),
+        ], check=True, capture_output=True, text=True)
+        if not normalized.is_file() or not (4 <= normalized.stat().st_size <= 50 * 1024 * 1024):
+            raise RuntimeError("Repaired thumbnail is empty or exceeds YouTube's 50 MiB limit.")
+        probe = subprocess.run([
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=codec_name,width,height", "-of", "json", str(normalized),
+        ], check=True, capture_output=True, text=True)
+        info = json.loads(probe.stdout).get("streams", [])
+        if not info or info[0].get("codec_name") != "mjpeg" or (info[0].get("width"), info[0].get("height")) != (1280, 720):
+            raise RuntimeError("Thumbnail failed JPEG/1280x720 verification.")
+        try:
+            from googleapiclient.http import MediaFileUpload
+            youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(normalized), mimetype="image/jpeg")).execute()
+            last_error = None
+            break
+        except Exception as exc:
+            last_error = exc
+            detail = str(exc) + " " + str(getattr(exc, "content", b""))
+            if quality == 3 and ("invalidImage" in detail or "mediaBodyRequired" in detail):
+                continue
+            if any(code in detail for code in ("uploadRateLimitExceeded", "backendError", "429", "503")):
+                for delay in (2, 5):
+                    time.sleep(delay)
+                    try:
+                        youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(normalized), mimetype="image/jpeg")).execute()
+                        last_error = None
+                        break
+                    except Exception as retry_exc:
+                        last_error = retry_exc
+                if last_error is None:
+                    break
+            else:
+                break
+    if last_error is not None:
+        raise RuntimeError("YouTube rejected the repaired thumbnail: " + str(last_error))
+    scheduled = datetime.fromisoformat(publish_at.replace("Z", "+00:00")).astimezone(timezone.utc)
+    if scheduled > datetime.now(timezone.utc) + timedelta(minutes=15):
+        status = {"privacyStatus": "private", "publishAt": scheduled.isoformat().replace("+00:00", "Z"), "selfDeclaredMadeForKids": False}
+    else:
+        status = {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
+    youtube.videos().update(part="status", body={"id": video_id, "status": status}).execute()
+
+
 def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_only: bool = False) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", job_id):
         raise ValueError("Invalid job ID.")
@@ -312,15 +367,18 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
             story["title"],
             story["description"],
             story.get("tags", []),
-            publish_at=publish_at,
-            thumbnail_path=str(thumbnail) if thumbnail.is_file() else None,
+            publish_at=None if kind == "longform" else publish_at,
+            thumbnail_path=None if kind == "longform" else (str(thumbnail) if thumbnail.is_file() else None),
             workspace=str(workspace),
-            cleanup=True,
-            on_uploaded=lambda video_id: mark_job_uploaded(job_id, video_id, publish_at, story),
+            cleanup=False if kind == "longform" else True,
+            on_uploaded=None if kind == "longform" else (lambda video_id: mark_job_uploaded(job_id, video_id, publish_at, story)),
         )
         uploaded_video_id = result.get("id")
         if not uploaded_video_id:
             raise RuntimeError("YouTube did not return a video ID.")
+        if kind == "longform":
+            apply_verified_longform_thumbnail(youtube, thumbnail, uploaded_video_id, publish_at)
+            mark_job_uploaded(job_id, uploaded_video_id, publish_at, story)
         warnings = [
             f"{key[1:]}: {result[key]}"
             for key in ("_thumbnail_error", "_cleanup_error", "_recording_warning")
@@ -352,8 +410,12 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
         return {"job_id": job_id, "deferred_until": retry_at}
     except Exception as exc:
         if uploaded_video_id:
-            # The video already exists on YouTube. Never report it as retryable or re-upload it.
-            log.exception("YouTube accepted video %s, but final callback failed", uploaded_video_id)
+            # The video exists but remains private until thumbnail verification succeeds.
+            try:
+                report_job(job_id, "failed", video_id=uploaded_video_id, error=str(exc)[:1800], story=story)
+            except Exception:
+                log.exception("Could not report post-upload failure for video %s", uploaded_video_id)
+            log.exception("YouTube accepted video %s, but post-upload verification failed", uploaded_video_id)
             raise
         try:
             if story is None and (workspace / "story.json").is_file():
