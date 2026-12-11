@@ -3,12 +3,18 @@ import pytest
 from app import run_job
 
 
-def test_review_video_refuses_files_over_telegram_limit(monkeypatch, tmp_path):
+def test_compress_for_telegram_creates_review_copy(monkeypatch, tmp_path):
     video = tmp_path / "large.mp4"
-    with video.open("wb") as handle:
-        handle.truncate(50 * 1024 * 1024)
-    with pytest.raises(RuntimeError, match="50 MB"):
-        run_job.send_review_video("job-123", video, {"title": "Test", "tags": []})
+    video.write_bytes(b"original")
+    def fake_run(args, **kwargs):
+        if args[0] == "ffprobe":
+            return type("Result", (), {"stdout": "600"})()
+        Path(args[-1]).write_bytes(b"compressed-review-copy")
+        return type("Result", (), {"stdout": ""})()
+    monkeypatch.setattr(run_job.subprocess, "run", fake_run)
+    result = run_job.compress_for_telegram(video)
+    assert result.name == "telegram-review.mp4"
+    assert result.read_bytes() == b"compressed-review-copy"
 
 
 def test_wait_for_review_returns_approval(monkeypatch):
