@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -60,6 +61,34 @@ def report_progress(job_id: str, percent: int, message: str):
         return None
 
 
+def compress_for_telegram(video_path: Path) -> Path:
+    """Create a mobile-friendly review copy below Telegram's hosted bot upload cap."""
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(video_path)],
+        check=True, capture_output=True, text=True,
+    )
+    duration = float(probe.stdout.strip())
+    if duration <= 0:
+        raise RuntimeError("Cannot determine video duration for Telegram review.")
+    audio_bitrate = 96_000
+    target_total = 43 * 1024 * 1024 * 8
+    video_bitrate = max(180_000, int(target_total / duration - audio_bitrate))
+    review_path = video_path.with_name("telegram-review.mp4")
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(video_path),
+         "-vf", "scale=1280:1280:force_original_aspect_ratio=decrease",
+         "-c:v", "libx264", "-preset", "veryfast", "-b:v", str(video_bitrate),
+         "-maxrate", str(video_bitrate), "-bufsize", str(video_bitrate * 2),
+         "-c:a", "aac", "-b:a", str(audio_bitrate), "-movflags", "+faststart",
+         str(review_path)],
+        check=True, capture_output=True, text=True,
+    )
+    if not review_path.is_file() or review_path.stat().st_size > 49 * 1024 * 1024:
+        raise RuntimeError("Could not compress the review copy below Telegram's 50 MB upload limit.")
+    return review_path
+
+
 def send_review_video(job_id: str, video_path: Path, story: dict) -> None:
     """Deliver the completed MP4 to the owner; Telegram approval is required before upload."""
     boundary = "----HorrorStudio" + uuid.uuid4().hex
@@ -77,10 +106,9 @@ def send_review_video(job_id: str, video_path: Path, story: dict) -> None:
     chunks.append(
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"video\"; filename=\"{video_path.name}\"\r\nContent-Type: video/mp4\r\n\r\n".encode()
     )
-    with video_path.open("rb") as handle:
+    delivery_path = compress_for_telegram(video_path) if video_path.stat().st_size > 49 * 1024 * 1024 else video_path
+    with delivery_path.open("rb") as handle:
         video_bytes = handle.read()
-    if len(video_bytes) > 49 * 1024 * 1024:
-        raise RuntimeError("The finished video exceeds Telegram's 50 MB bot upload limit. Reduce MP4 bitrate before review delivery.")
     chunks.extend([video_bytes, f"\r\n--{boundary}--\r\n".encode()])
     payload = b"".join(chunks)
     request = Request(
