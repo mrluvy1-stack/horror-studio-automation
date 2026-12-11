@@ -115,8 +115,9 @@ def render_image_narration(image: Path, audio: Path, output: Path, seconds: int 
     render_storyboard([{"image": str(image), "audio": str(audio), "duration": seconds}], output)
 
 
-def render_thumbnail(image: str | Path, title: str, output: str | Path) -> str:
-    """Create a 1280x720 long-form thumbnail with readable title text."""
+def render_thumbnail(image: str | Path, title: str, output: str | Path,
+                    brand: str = "HORROR STUDIO") -> str:
+    """Create a branded, high-contrast 1280x720 long-form YouTube thumbnail."""
     image_path = Path(image)
     output_path = Path(output)
     if not image_path.is_file():
@@ -125,16 +126,24 @@ def render_thumbnail(image: str | Path, title: str, output: str | Path) -> str:
         raise ValueError("Thumbnail title cannot be empty.")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     title_file = output_path.with_suffix(".title.txt")
-    title_file.write_text(textwrap.fill(title.strip()[:100], width=26), encoding="utf-8")
+    brand_file = output_path.with_suffix(".brand.txt")
+    title_file.write_text(textwrap.fill(title.strip()[:72], width=23), encoding="utf-8")
+    brand_file.write_text((brand or "HORROR STUDIO")[:32], encoding="utf-8")
     font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    text_file = str(title_file.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    def escaped(path):
+        return str(path.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    title_text = escaped(title_file)
+    brand_text = escaped(brand_file)
     vf = (
         "scale=1280:720:force_original_aspect_ratio=increase,"
-        "crop=1280:720,eq=contrast=1.12:brightness=-0.06,"
-        f"drawtext=fontfile={font}:textfile='{text_file}':"
-        "fontcolor=white:fontsize=50:line_spacing=8:expansion=none:"
-        "box=1:boxcolor=black@0.58:boxborderw=22:"
-        "x=(w-text_w)/2:y=h-text_h-48"
+        "crop=1280:720,eq=contrast=1.22:brightness=-0.08:saturation=1.12,"
+        f"drawtext=fontfile={font}:textfile='{brand_text}':"
+        "fontcolor=white:fontsize=25:expansion=none:"
+        "box=1:boxcolor=red@0.88:boxborderw=12:x=62:y=54,"
+        f"drawtext=fontfile={font}:textfile='{title_text}':"
+        "fontcolor=white:fontsize=58:line_spacing=8:expansion=none:"
+        "box=1:boxcolor=black@0.68:boxborderw=22:"
+        "x=62:y=h-text_h-58"
     )
     _run([
         "ffmpeg", "-y", "-i", image_path,
