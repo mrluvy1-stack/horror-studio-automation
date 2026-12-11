@@ -38,7 +38,7 @@ FFmpeg assembles vertical Shorts and horizontal long-form videos with captions, 
 4. Add GitHub Actions secrets: `WORKER_BASE_URL`, `WORKER_ACTION_SECRET`, `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`.
 5. Configure a Google OAuth Web application with the Worker callback URL and enable YouTube Data API v3.
 6. Set the Telegram webhook using the protected Worker endpoint, then send `/auth` to the bot and approve YouTube access.
-7. Check `/status`, `/schedule`, `/queue`, `/publish`, and `/usage` in Telegram. Re-register the webhook after deploying review support so Telegram sends `callback_query` updates. Review actions are owner-ID restricted. Large Telegram review copies are compressed below the 50 MB bot upload limit; the original render is retained for YouTube. If compression or delivery fails, no YouTube upload occurs.
+7. Check `/status`, `/schedule`, `/queue`, `/publish`, and `/usage` in Telegram. The Worker re-registers the webhook on its first cron run after deployment so Telegram sends `callback_query` updates. Review actions are owner-ID restricted. Large Telegram review copies are compressed below the 50 MB bot upload limit; the original render is retained for YouTube. If compression or delivery fails, no YouTube upload occurs.
 
 The Worker encrypts the YouTube refresh token in D1. If Google's OAuth consent screen is an External app left in **Testing**, refresh tokens expire after seven days for non-basic scopes; change publishing status to **In production** before relying on unattended publishing. Google may show an unverified-app warning or require verification depending on use. See Google's [refresh-token rules](https://developers.google.com/identity/protocols/oauth2#expiration).
 
