@@ -38,7 +38,7 @@ concurrency:
 jobs:
   produce:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     env:
       JOB_ID: ${{ inputs.job_id }}
       JOB_KIND: ${{ inputs.kind }}

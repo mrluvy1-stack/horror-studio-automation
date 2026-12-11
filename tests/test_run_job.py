@@ -6,6 +6,7 @@ from app import run_job
 def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
     token = tmp_path / "token.json"
     token.write_text("{}")
+    monkeypatch.setattr(run_job, "_worker_request", lambda path, *args, **kwargs: {"auto_publish": True} if path == "/internal/settings" else {})
     monkeypatch.setattr(run_job, "fetch_youtube_credentials", lambda: token)
     monkeypatch.setattr(run_job, "build_authorized_client", lambda path: "youtube-client")
     monkeypatch.setattr(run_job, "GeminiStoryProvider", lambda: "story-provider")
@@ -58,9 +59,25 @@ def test_execute_job_runs_pipeline_uploads_and_reports(monkeypatch, tmp_path):
 def test_execute_job_reports_failure_before_upload(monkeypatch, tmp_path):
     token = tmp_path / "token.json"
     token.write_text("{}")
+    monkeypatch.setattr(run_job, "_worker_request", lambda path, *args, **kwargs: {"auto_publish": True} if path == "/internal/settings" else {})
     monkeypatch.setattr(run_job, "fetch_youtube_credentials", lambda: token)
     monkeypatch.setattr(run_job, "build_authorized_client",
                         lambda path: (_ for _ in ()).throw(RuntimeError("OAuth failed")))
+    monkeypatch.setattr(run_job, "GeminiStoryProvider", lambda: "story-provider")
+    monkeypatch.setattr(run_job, "CloudflareFluxImageProvider", lambda: "image-provider")
+    monkeypatch.setattr(run_job, "PiperVoiceProvider", lambda **kwargs: "voice-provider")
+    class FakePipeline:
+        def __init__(self, *args, **kwargs):
+            pass
+        def produce(self, job, workspace):
+            workspace = Path(workspace)
+            (workspace / "story.json").write_text(json.dumps({
+                "title": "Test horror story", "description": "A test.",
+                "tags": ["horror"], "scenes": []
+            }))
+            (workspace / "final.mp4").write_bytes(b"video")
+            return str(workspace / "final.mp4")
+    monkeypatch.setattr(run_job, "ProductionPipeline", FakePipeline)
     reports = []
     monkeypatch.setattr(run_job, "report_job",
                         lambda job_id, status, **kwargs: reports.append((status, kwargs)))

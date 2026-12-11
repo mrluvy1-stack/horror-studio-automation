@@ -94,7 +94,7 @@ async function ensureUpcomingJobs(env) {
   }
 }
 async function dispatchNextJob(env) {
-  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='processing'").first();
+  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending','approved')").first();
   const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 1)));
   if (Number(active?.n || 0) >= maxConcurrent) return;
   const now = new Date().toISOString();
@@ -143,9 +143,9 @@ async function dispatchNextJob(env) {
   }
 }
 async function expireStuckJobs(env) {
-  const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const cutoff = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
   const stuck = await env.DB.prepare(
-    "SELECT id FROM jobs WHERE status='processing' AND started_at<?"
+    "SELECT id FROM jobs WHERE status IN ('processing','review_pending','approved') AND updated_at<?"
   ).bind(cutoff).all();
   for (const row of stuck.results || []) {
     await env.DB.prepare(
@@ -188,11 +188,41 @@ async function scheduleSummary(env) {
     : `${name}: ${weekdays.length} Shorts at ${weekdays.join(", ")}`);
   return `Timezone: ${timezone}\n${lines.join("\n")}`;
 }
+async function ensureAppSettings(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+}
+async function getAutoPublish(env) {
+  await ensureAppSettings(env);
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key='auto_publish'").first();
+  return row?.value === "true";
+}
 async function handleTelegram(request, env) {
   if (request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) {
     return new Response("unauthorized", { status: 401 });
   }
   const update = await request.json();
+  await ensureAppSettings(env);
+  if (update.callback_query) {
+    const query = update.callback_query;
+    if (String(query.from?.id) !== String(env.TELEGRAM_ALLOWED_USER_ID)) return json({ ok: true });
+    const match = String(query.data || "").match(/^(approve|reject):([a-zA-Z0-9-]{1,64})$/);
+    if (match) {
+      const [, decision, jobId] = match;
+      const nextStatus = decision === "approve" ? "approved" : "rejected";
+      const result = await env.DB.prepare(
+        "UPDATE jobs SET status=?,progress_message=?,updated_at=? WHERE id=? AND status='review_pending'"
+      ).bind(nextStatus, decision === "approve" ? "Approved by channel owner" : "Rejected by channel owner",
+        new Date().toISOString(), jobId).run();
+      const changed = Number(result?.meta?.changes || 0) > 0;
+      await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ callback_query_id: query.id, text: changed ? (decision === "approve" ? "Approved. Preparing YouTube upload." : "Rejected. It will not be uploaded.") : "This review is no longer waiting for a decision." }),
+      });
+      if (changed) await telegramSend(env, query.message?.chat?.id || env.TELEGRAM_ALLOWED_USER_ID,
+        decision === "approve" ? `Approved: job ${jobId.slice(0,8)}. Horror Studio will now upload and schedule it.` : `Rejected: job ${jobId.slice(0,8)}. Nothing will be uploaded.`);
+    }
+    return json({ ok: true });
+  }
   const message = update.message || update.edited_message;
   if (!message?.text || !message.from) return json({ ok: true });
   if (String(message.from.id) !== String(env.TELEGRAM_ALLOWED_USER_ID)) return json({ ok: true });
@@ -206,8 +236,9 @@ async function handleTelegram(request, env) {
     const usage = await currentUsage(env);
     const credentials = await env.DB.prepare("SELECT key FROM credentials WHERE key='youtube'").first();
     const lines = (counts.results || []).map(x => `${x.status}: ${x.n}`);
+    const autoPublish = await getAutoPublish(env);
     await telegramSend(env, chatId,
-      `Horror Studio control plane online.\n${lines.join("\n") || "No jobs yet."}\nImage usage: ${usage.images}/${usage.limit} UTC today.\nYouTube: ${credentials ? "connected" : "not connected"}.`);
+      `Horror Studio control plane online.\n${lines.join("\n") || "No jobs yet."}\nImage usage: ${usage.images}/${usage.limit} UTC today.\nYouTube: ${credentials ? "connected" : "not connected"}.\nAuto-publish: ${autoPublish ? "ON" : "OFF"}.`);
   } else if (command === "/schedule") {
     await telegramSend(env, chatId, await scheduleSummary(env));
   } else if (command === "/queue") {
@@ -228,6 +259,17 @@ async function handleTelegram(request, env) {
     const usage = await currentUsage(env);
     await telegramSend(env, chatId,
       `Cloudflare image usage today (UTC): ${usage.images}/${usage.limit}.\nRemaining internal budget: ${Math.max(0,usage.limit-usage.images)}.\nGeneration pauses at the cap; no paid upgrade is automatic.`);
+  } else if (command === "/autopublish") {
+    const choice = (message.text.trim().split(/\s+/)[1] || "").toLowerCase();
+    if (!["on","off"].includes(choice)) {
+      await telegramSend(env, chatId, `Auto-publish is currently ${await getAutoPublish(env) ? "ON" : "OFF"}.\nUse /autopublish on or /autopublish off.`);
+    } else {
+      await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('auto_publish',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+        .bind(choice === "on" ? "true" : "false", new Date().toISOString()).run();
+      await telegramSend(env, chatId, choice === "on"
+        ? "Auto-publish is ON. New finished videos will be uploaded and scheduled without waiting for a Telegram approval. Turn it off anytime with /autopublish off."
+        : "Auto-publish is OFF. Every finished video will be sent to Telegram and wait for your approval.");
+    }
   } else if (command === "/auth") {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.YOUTUBE_OAUTH_REDIRECT_URI || !env.TOKEN_ENCRYPTION_KEY) {
       await telegramSend(env, chatId, "YouTube OAuth is not configured on the Cloudflare Worker yet.");
@@ -374,14 +416,53 @@ async function markJobUploaded(request, env, jobId) {
   await dispatchNextJob(env);
   return json({ ok: true });
 }
+async function sendReviewVideo(request, env, jobId) {
+  if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const form = await request.formData();
+  const video = form.get("video");
+  const caption = String(form.get("caption") || "Horror Studio video ready for your review.").slice(0,1000);
+  const storyRaw = String(form.get("story_json") || "{}");
+  if (!video || typeof video.stream !== "function") return json({ error: "video_file_required" }, 400);
+  if (video.size > 49 * 1024 * 1024) return json({ error: "telegram_video_limit", message: "Telegram bot upload limit is 50 MB. Reduce the rendered MP4 size and retry." }, 413);
+  const row = await env.DB.prepare("SELECT status FROM jobs WHERE id=?").bind(jobId).first();
+  if (!row || row.status !== "processing") return json({ error: "job_not_processing" }, 409);
+  let story = {};
+  try { story = JSON.parse(storyRaw); } catch (_) { return json({ error: "invalid_story_json" }, 400); }
+  await env.DB.prepare("UPDATE jobs SET status='review_pending',story_json=?,progress_percent=100,progress_message='Sending video to Telegram for approval',updated_at=? WHERE id=? AND status='processing'")
+    .bind(JSON.stringify(story), new Date().toISOString(), jobId).run();
+  const outgoing = new FormData();
+  outgoing.append("chat_id", String(env.TELEGRAM_ALLOWED_USER_ID));
+  outgoing.append("video", video, video.name || "horror-studio-review.mp4");
+  outgoing.append("supports_streaming", "true");
+  outgoing.append("caption", caption);
+  outgoing.append("reply_markup", JSON.stringify({ inline_keyboard: [[
+    { text: "Approve & schedule", callback_data: `approve:${jobId}` },
+    { text: "Reject", callback_data: `reject:${jobId}` },
+  ]] }));
+  const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVideo`, { method: "POST", body: outgoing });
+  const result = await response.json();
+  if (!response.ok || !result.ok) {
+    await env.DB.prepare("UPDATE jobs SET status='processing',progress_message='Telegram delivery failed',updated_at=? WHERE id=? AND status='review_pending'")
+      .bind(new Date().toISOString(), jobId).run();
+    return json({ error: "telegram_delivery_failed", detail: String(result.description || response.statusText).slice(0,300) }, 502);
+  }
+  await env.DB.prepare("UPDATE jobs SET progress_message='Video sent to Telegram for approval',updated_at=? WHERE id=? AND status='review_pending'")
+    .bind(new Date().toISOString(), jobId).run();
+  return json({ ok: true, telegram_message_id: result.result?.message_id });
+}
 async function progressJob(request, env, jobId) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const body = await request.json();
   const percent = Math.max(0, Math.min(99, Number(body.percent || 0)));
   const message = String(body.message || "Working").slice(0,180);
+  const previous = await env.DB.prepare("SELECT progress_percent FROM jobs WHERE id=? AND status='processing'").bind(jobId).first();
   await env.DB.prepare(
     "UPDATE jobs SET progress_percent=?,progress_message=?,updated_at=? WHERE id=? AND status='processing'"
   ).bind(percent, message, new Date().toISOString(), jobId).run();
+  if (previous && Math.floor(Number(percent)/10) > Math.floor(Number(previous.progress_percent || 0)/10)) {
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+      `Horror Studio production: ${percent}%\\n${message}`);
+  }
   return json({ ok: true });
 }
 async function getJob(request, env, jobId) {
@@ -413,6 +494,10 @@ async function completeJob(request, env, jobId) {
       await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
         `Horror Studio skipped job ${String(jobId).slice(0,8)} because the image budget reset would be too late for its release.`);
     }
+  } else if (body.status === "rejected") {
+    await env.DB.prepare("UPDATE jobs SET status='rejected',error='Rejected during Telegram review; not uploaded.',started_at=NULL,updated_at=? WHERE id=?")
+      .bind(stamp, jobId).run();
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID, `Job ${String(jobId).slice(0,8)} was rejected and will not be uploaded.`);
   } else if (body.status === "scheduled" && body.youtube_video_id) {
     const existing = await env.DB.prepare("SELECT status FROM jobs WHERE id=?").bind(jobId).first();
     await env.DB.prepare("UPDATE jobs SET status='scheduled',youtube_video_id=?,error=?,story_json=?,started_at=NULL,progress_percent=100,progress_message='Scheduled on YouTube',updated_at=? WHERE id=?")
@@ -430,6 +515,26 @@ async function completeJob(request, env, jobId) {
   await dispatchNextJob(env);
   return json({ ok: true });
 }
+async function ensureReviewWebhook(env) {
+  await ensureAppSettings(env);
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key='telegram_webhook_version'").first();
+  if (row?.value === "callback-updates-v1") return true;
+  const request = new Request("https://horror-studio.luvy.workers.dev/internal/telegram/set-webhook", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.WORKER_ACTION_SECRET}` },
+  });
+  try {
+    const response = await setTelegramWebhook(request, env);
+    let result = {};
+    try { result = await response.json(); } catch (_) {}
+    if (!response.ok || !result.ok) return false;
+    await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('telegram_webhook_version','callback-updates-v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+      .bind(new Date().toISOString()).run();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 async function setTelegramWebhook(request, env) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const origin = new URL(request.url).origin;
@@ -438,7 +543,7 @@ async function setTelegramWebhook(request, env) {
     body: JSON.stringify({
       url: `${origin}/telegram/webhook`,
       secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-      allowed_updates: ["message"],
+      allowed_updates: ["message","callback_query"],
     }),
   });
   return new Response(await response.text(), { status: response.status, headers: { "content-type": "application/json" } });
@@ -454,8 +559,14 @@ export default {
       if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
       return json(await currentUsage(env));
     }
+    if (url.pathname === "/internal/settings" && request.method === "GET") {
+      if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+      return json({ auto_publish: await getAutoPublish(env) });
+    }
     if (url.pathname === "/internal/youtube-token" && request.method === "GET") return youtubeToken(request, env);
     if (url.pathname === "/internal/telegram/set-webhook" && request.method === "POST") return setTelegramWebhook(request, env);
+    const reviewMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/review-video$/);
+    if (reviewMatch && request.method === "POST") return sendReviewVideo(request, env, reviewMatch[1]);
     const match = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/complete$/);
     if (match && request.method === "POST") return completeJob(request, env, match[1]);
     const uploadedMatch = url.pathname.match(/^\/internal\/jobs\/([a-zA-Z0-9-]+)\/uploaded$/);
@@ -467,6 +578,14 @@ export default {
     return json({ error: "not_found" }, 404);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runScheduler(env));
+    ctx.waitUntil((async () => {
+      const webhookReady = await ensureReviewWebhook(env);
+      if (!webhookReady) {
+        await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+          "Horror Studio paused scheduling because Telegram review buttons could not be registered. No video will be uploaded without the review controls.");
+        return;
+      }
+      await runScheduler(env);
+    })());
   },
 };

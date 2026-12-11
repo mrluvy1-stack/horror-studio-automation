@@ -101,6 +101,8 @@ class GeminiStoryProvider:
         scene_count = "10 to 15" if kind == "short" else "40 to 60"
         target = "a YouTube Short under 60 seconds" if kind == "short" else "a coherent long-form horror film"
         return f"""Create an original, highly engaging horror story for {target}.
+Before returning the JSON, act as a strict horror-story editor: internally analyse the draft for originality, a strong first-second hook, logical cause and effect, escalating dread, continuity of characters and clues, a satisfying climax, a resolved ending, and rewatch value. Rewrite any weak or confusing beats before producing the final JSON. Do not include your analysis or draft in the output.
+Make the title compelling and searchable without clickbait. Write a YouTube description with a strong opening hook, a concise spoiler-free premise, and a natural invitation to subscribe. Create relevant, specific YouTube tags; do not use unrelated trending tags.
 Return ONLY valid JSON, with exactly these top-level fields:
 "title" (under 100 characters), "description" (YouTube description),
 "tags" (array of up to 15 short tags), "visual_style" (one shared art direction),
