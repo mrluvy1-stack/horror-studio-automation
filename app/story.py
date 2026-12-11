@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -158,14 +159,28 @@ User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a 
             headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
             method="POST",
         )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:800]
-            raise StoryGenerationError(f"Gemini API HTTP {exc.code}: {detail}") from exc
-        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise StoryGenerationError(f"Gemini story request failed: {exc}") from exc
+        retry_delays = (20, 60, 120)
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                break
+            except HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:800]
+                if exc.code in {429, 500, 502, 503, 504} and attempt < len(retry_delays):
+                    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                    try:
+                        delay = min(180, max(1, int(retry_after))) if retry_after else retry_delays[attempt]
+                    except (TypeError, ValueError):
+                        delay = retry_delays[attempt]
+                    time.sleep(delay)
+                    continue
+                raise StoryGenerationError(f"Gemini API HTTP {exc.code}: {detail}") from exc
+            except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+                if attempt < len(retry_delays):
+                    time.sleep(retry_delays[attempt])
+                    continue
+                raise StoryGenerationError(f"Gemini story request failed after retries: {exc}") from exc
 
         raw = self._extract_text(payload)
         raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I)
