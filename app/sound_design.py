@@ -31,23 +31,23 @@ def generate_horror_ambience(duration_seconds: float, destination: str | Path) -
     fade_out = min(8.0, duration / 4)
     fade_start = max(0.0, duration - fade_out)
     filter_graph = (
-        "[0:a]lowpass=f=100,volume=0.34[a0];"
-        "[1:a]lowpass=f=180,volume=0.15[a1];"
-        "[2:a]bandpass=f=420:width_type=o:width=1.2,volume=0.045[a2];"
-        "[3:a]lowpass=f=1200,volume=0.035[a3];"
+        "[0:a]lowpass=f=115,volume=0.48[a0];"
+        "[1:a]bandpass=f=180:width_type=o:width=1.5,volume=0.34[a1];"
+        "[2:a]bandpass=f=520:width_type=o:width=1.4,volume=0.20[a2];"
+        "[3:a]highpass=f=700,lowpass=f=5200,volume=0.22[a3];"
         "[a0][a1][a2][a3]amix=inputs=4:duration=longest:normalize=0,"
-        "aecho=0.8:0.72:700|1100:0.16|0.10,"
+        "aecho=0.8:0.72:420|760:0.20|0.12,"
         "tremolo=f=0.12:d=0.18,"
         f"afade=t=in:st=0:d={fade_in},"
         f"afade=t=out:st={fade_start}:d={fade_out},"
-        "alimiter=limit=0.78[out]"
+        "alimiter=limit=0.82[out]"
     )
     command = [
         "ffmpeg", "-y",
-        "-f", "lavfi", "-i", f"sine=frequency=41:sample_rate=44100:duration={duration}",
-        "-f", "lavfi", "-i", f"sine=frequency=56:sample_rate=44100:duration={duration}",
-        "-f", "lavfi", "-i", f"sine=frequency=173:sample_rate=44100:duration={duration}",
-        "-f", "lavfi", "-i", f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.035:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=58:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=146:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=233:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.12:duration={duration}",
         "-filter_complex", filter_graph, "-map", "[out]", "-t", str(duration),
         "-c:a", "pcm_s16le", "-ar", "44100", str(output),
     ]
@@ -62,6 +62,8 @@ def generate_scene_sfx(prompt: str, duration_seconds: float, destination: str | 
     cue = (prompt or "").lower()
     output = Path(destination)
     output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(output.stem + ".partial.wav")
+    temporary.unlink(missing_ok=True)
     if any(word in cue for word in ("glass", "mirror", "shatter", "shattered", "shards", "smash")):
         # Delay the impact slightly so it lands after the spoken word "smash".
         tail = max(0.35, duration - 1.0)
@@ -106,8 +108,6 @@ def generate_scene_sfx(prompt: str, duration_seconds: float, destination: str | 
     else:
         source = f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.04:duration={duration}"
         filters = "highpass=f=100,lowpass=f=900,tremolo=f=0.12:d=0.6,volume=0.18"
-    temporary = output.with_name(output.stem + ".partial.wav")
-    temporary.unlink(missing_ok=True)
     if "command" not in locals():
         command = [
             "ffmpeg", "-y", "-f", "lavfi", "-i", source,
@@ -132,8 +132,8 @@ def mix_narration_with_sfx(narration: str | Path, sfx: str | Path,
     command = [
         "ffmpeg", "-y", "-i", str(voice), "-i", str(effect),
         "-filter_complex",
-        "[0:a]volume=1.0[voice];[1:a]volume=0.30[sfx];"
-        "[voice][sfx]amix=inputs=2:duration=first:dropout_transition=1[out]",
+        "[0:a]volume=1.0[voice];[1:a]volume=0.62[sfx];"
+        "[voice][sfx]amix=inputs=2:duration=first:dropout_transition=1,alimiter=limit=0.95[out]",
         "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "44100", str(temporary),
     ]
     _run(command, temporary)
