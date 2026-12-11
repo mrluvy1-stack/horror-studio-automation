@@ -21,26 +21,33 @@ def _run(command, destination: Path, timeout=180):
 
 
 def generate_horror_ambience(duration_seconds: float, destination: str | Path) -> str:
+    """Create a layered, slowly evolving horror drone with audible opening/closing fades."""
     duration = float(duration_seconds)
     if not 30 <= duration <= 720:
         raise ValueError("Ambience duration must be between 30 and 720 seconds.")
     output = Path(destination)
     output.parent.mkdir(parents=True, exist_ok=True)
-    fade_start = max(0, duration - 4)
+    fade_in = min(6.0, duration / 5)
+    fade_out = min(8.0, duration / 4)
+    fade_start = max(0.0, duration - fade_out)
     filter_graph = (
-        "[0:a]lowpass=f=90,volume=0.42[a0];"
-        "[1:a]lowpass=f=160,volume=0.18[a1];"
-        "[2:a]lowpass=f=650,volume=0.07[a2];"
-        "[a0][a1][a2]amix=inputs=3:duration=longest:normalize=0,"
-        "afade=t=in:st=0:d=3,"
-        f"afade=t=out:st={fade_start}:d=4,"
-        "alimiter=limit=0.75[out]"
+        "[0:a]lowpass=f=100,volume=0.34[a0];"
+        "[1:a]lowpass=f=180,volume=0.15[a1];"
+        "[2:a]bandpass=f=420:width_type=o:width=1.2,volume=0.045[a2];"
+        "[3:a]lowpass=f=1200,volume=0.035[a3];"
+        "[a0][a1][a2][a3]amix=inputs=4:duration=longest:normalize=0,"
+        "aecho=0.8:0.72:700|1100:0.16|0.10,"
+        "tremolo=f=0.08:d=0.18,"
+        f"afade=t=in:st=0:d={fade_in},"
+        f"afade=t=out:st={fade_start}:d={fade_out},"
+        "alimiter=limit=0.78[out]"
     )
     command = [
         "ffmpeg", "-y",
-        "-f", "lavfi", "-i", f"sine=frequency=43:sample_rate=44100:duration={duration}",
-        "-f", "lavfi", "-i", f"sine=frequency=57:sample_rate=44100:duration={duration}",
-        "-f", "lavfi", "-i", f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.025:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=41:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=56:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=173:sample_rate=44100:duration={duration}",
+        "-f", "lavfi", "-i", f"anoisesrc=color=pink:sample_rate=44100:amplitude=0.035:duration={duration}",
         "-filter_complex", filter_graph, "-map", "[out]", "-t", str(duration),
         "-c:a", "pcm_s16le", "-ar", "44100", str(output),
     ]
