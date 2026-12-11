@@ -94,7 +94,7 @@ async function ensureUpcomingJobs(env) {
   }
 }
 async function dispatchNextJob(env) {
-  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='processing'").first();
+  const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending')").first();
   const maxConcurrent = Math.max(1, Math.min(3, Number(env.MAX_CONCURRENT_PRODUCTION || 1)));
   if (Number(active?.n || 0) >= maxConcurrent) return;
   const now = new Date().toISOString();
@@ -188,11 +188,20 @@ async function scheduleSummary(env) {
     : `${name}: ${weekdays.length} Shorts at ${weekdays.join(", ")}`);
   return `Timezone: ${timezone}\n${lines.join("\n")}`;
 }
+async function ensureAppSettings(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+}
+async function getAutoPublish(env) {
+  await ensureAppSettings(env);
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key='auto_publish'").first();
+  return row?.value === "true";
+}
 async function handleTelegram(request, env) {
   if (request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) {
     return new Response("unauthorized", { status: 401 });
   }
   const update = await request.json();
+  await ensureAppSettings(env);
   if (update.callback_query) {
     const query = update.callback_query;
     if (String(query.from?.id) !== String(env.TELEGRAM_ALLOWED_USER_ID)) return json({ ok: true });
@@ -227,8 +236,9 @@ async function handleTelegram(request, env) {
     const usage = await currentUsage(env);
     const credentials = await env.DB.prepare("SELECT key FROM credentials WHERE key='youtube'").first();
     const lines = (counts.results || []).map(x => `${x.status}: ${x.n}`);
+    const autoPublish = await getAutoPublish(env);
     await telegramSend(env, chatId,
-      `Horror Studio control plane online.\n${lines.join("\n") || "No jobs yet."}\nImage usage: ${usage.images}/${usage.limit} UTC today.\nYouTube: ${credentials ? "connected" : "not connected"}.`);
+      `Horror Studio control plane online.\n${lines.join("\n") || "No jobs yet."}\nImage usage: ${usage.images}/${usage.limit} UTC today.\nYouTube: ${credentials ? "connected" : "not connected"}.\nAuto-publish: ${autoPublish ? "ON" : "OFF"}.`);
   } else if (command === "/schedule") {
     await telegramSend(env, chatId, await scheduleSummary(env));
   } else if (command === "/queue") {
@@ -249,6 +259,17 @@ async function handleTelegram(request, env) {
     const usage = await currentUsage(env);
     await telegramSend(env, chatId,
       `Cloudflare image usage today (UTC): ${usage.images}/${usage.limit}.\nRemaining internal budget: ${Math.max(0,usage.limit-usage.images)}.\nGeneration pauses at the cap; no paid upgrade is automatic.`);
+  } else if (command === "/autopublish") {
+    const choice = (message.text.trim().split(/\s+/)[1] || "").toLowerCase();
+    if (!["on","off"].includes(choice)) {
+      await telegramSend(env, chatId, `Auto-publish is currently ${await getAutoPublish(env) ? "ON" : "OFF"}.\nUse /autopublish on or /autopublish off.`);
+    } else {
+      await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('auto_publish',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+        .bind(choice === "on" ? "true" : "false", new Date().toISOString()).run();
+      await telegramSend(env, chatId, choice === "on"
+        ? "Auto-publish is ON. New finished videos will be uploaded and scheduled without waiting for a Telegram approval. Turn it off anytime with /autopublish off."
+        : "Auto-publish is OFF. Every finished video will be sent to Telegram and wait for your approval.");
+    }
   } else if (command === "/auth") {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.YOUTUBE_OAUTH_REDIRECT_URI || !env.TOKEN_ENCRYPTION_KEY) {
       await telegramSend(env, chatId, "YouTube OAuth is not configured on the Cloudflare Worker yet.");
@@ -511,6 +532,10 @@ export default {
     if (url.pathname === "/internal/usage" && request.method === "GET") {
       if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
       return json(await currentUsage(env));
+    }
+    if (url.pathname === "/internal/settings" && request.method === "GET") {
+      if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+      return json({ auto_publish: await getAutoPublish(env) });
     }
     if (url.pathname === "/internal/youtube-token" && request.method === "GET") return youtubeToken(request, env);
     if (url.pathname === "/internal/telegram/set-webhook" && request.method === "POST") return setTelegramWebhook(request, env);
