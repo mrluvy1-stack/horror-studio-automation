@@ -378,6 +378,7 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
             raise RuntimeError("YouTube did not return a video ID.")
         if kind == "longform":
             apply_verified_longform_thumbnail(youtube, thumbnail, uploaded_video_id, publish_at)
+            mark_job_uploaded(job_id, uploaded_video_id, publish_at, story)
         warnings = [
             f"{key[1:]}: {result[key]}"
             for key in ("_thumbnail_error", "_cleanup_error", "_recording_warning")
