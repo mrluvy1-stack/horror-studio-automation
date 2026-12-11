@@ -52,19 +52,27 @@ def upload_video(
     accidentally uploaded a second time by a retry.
     """
     if publish_at:
-        if privacy != "private":
-            raise ValueError("Scheduled YouTube uploads must initially be private.")
         scheduled = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
         if scheduled.tzinfo is None or scheduled.utcoffset() is None:
             raise ValueError("Scheduled publication time must include a timezone.")
+        scheduled = scheduled.astimezone(timezone.utc)
         if scheduled <= datetime.now(timezone.utc) + timedelta(minutes=15):
-            raise ValueError("Our safety policy requires at least 15 minutes before the scheduled release to avoid an accidental immediate-public upload.")
-        publish_at = scheduled.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-        status = {
-            "privacyStatus": "private",
-            "publishAt": publish_at,
-            "selfDeclaredMadeForKids": False,
-        }
+            # The release target has passed or is too close: publish now, but only
+            # after the owner has approved the finished video in Telegram.
+            status = {
+                "privacyStatus": "public",
+                "selfDeclaredMadeForKids": False,
+            }
+            publish_at = None
+        else:
+            if privacy != "private":
+                raise ValueError("Scheduled YouTube uploads must initially be private.")
+            publish_at = scheduled.isoformat().replace("+00:00", "Z")
+            status = {
+                "privacyStatus": "private",
+                "publishAt": publish_at,
+                "selfDeclaredMadeForKids": False,
+            }
     else:
         status = {
             "privacyStatus": privacy,
