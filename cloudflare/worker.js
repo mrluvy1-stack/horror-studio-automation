@@ -523,13 +523,17 @@ async function ensureReviewWebhook(env) {
     method: "POST",
     headers: { authorization: `Bearer ${env.WORKER_ACTION_SECRET}` },
   });
-  const response = await setTelegramWebhook(request, env);
-  let result = {};
-  try { result = await response.json(); } catch (_) {}
-  if (!response.ok || !result.ok) return false;
-  await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('telegram_webhook_version','callback-updates-v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
-    .bind(new Date().toISOString()).run();
-  return true;
+  try {
+    const response = await setTelegramWebhook(request, env);
+    let result = {};
+    try { result = await response.json(); } catch (_) {}
+    if (!response.ok || !result.ok) return false;
+    await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('telegram_webhook_version','callback-updates-v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+      .bind(new Date().toISOString()).run();
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 async function setTelegramWebhook(request, env) {
   if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
