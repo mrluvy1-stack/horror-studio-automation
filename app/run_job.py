@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import re
+import time
+import uuid
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
@@ -56,6 +58,68 @@ def report_progress(job_id: str, percent: int, message: str):
     except Exception:
         log.warning("Could not update progress for job %s", job_id[:8])
         return None
+
+
+def send_review_video(job_id: str, video_path: Path, story: dict) -> None:
+    """Deliver the completed MP4 to the owner; Telegram approval is required before upload."""
+    boundary = "----HorrorStudio" + uuid.uuid4().hex
+    title = str(story.get("title", "Horror Studio video"))[:180]
+    description = str(story.get("description", ""))[:450]
+    hashtags = " ".join("#" + str(tag).strip().lstrip("#").replace(" ", "") for tag in story.get("tags", [])[:8])
+    caption = f"🎬 HORROR STUDIO — READY FOR REVIEW\\n{title}\\n\\n{description}\\n\\n{hashtags}\\n\\nWatch the video, then choose Approve & schedule or Reject below."
+    fields = [
+        ("caption", caption),
+        ("story_json", json.dumps(story, ensure_ascii=False)),
+    ]
+    chunks = []
+    for name, value in fields:
+        chunks.append(f"--{boundary}\\r\\nContent-Disposition: form-data; name=\"{name}\"\\r\\n\\r\\n{value}\\r\\n".encode())
+    chunks.append(
+        f"--{boundary}\\r\\nContent-Disposition: form-data; name=\"video\"; filename=\"{video_path.name}\"\\r\\nContent-Type: video/mp4\\r\\n\\r\\n".encode()
+    )
+    with video_path.open("rb") as handle:
+        video_bytes = handle.read()
+    if len(video_bytes) > 49 * 1024 * 1024:
+        raise RuntimeError("The finished video exceeds Telegram's 50 MB bot upload limit. Reduce MP4 bitrate before review delivery.")
+    chunks.extend([video_bytes, f"\\r\\n--{boundary}--\\r\\n".encode()])
+    payload = b"".join(chunks)
+    request = Request(
+        settings.worker_base_url.rstrip("/") + f"/internal/jobs/{job_id}/review-video",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {settings.worker_action_secret}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "HorrorStudioAutomation/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=180) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"Telegram review delivery failed: {detail}") from exc
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram review delivery failed: {result.get('error', 'unknown error')}")
+
+
+def wait_for_review(job_id: str, timeout_seconds: int = 90 * 60) -> str:
+    """Wait for the owner to approve or reject the video in Telegram."""
+    deadline = time.monotonic() + timeout_seconds
+    last_notice = 0
+    while time.monotonic() < deadline:
+        job = _worker_request(f"/internal/jobs/{job_id}")
+        status = job.get("status")
+        if status in {"approved", "rejected"}:
+            return status
+        if status != "review_pending":
+            raise RuntimeError(f"Unexpected review state: {status or 'missing'}")
+        elapsed = int((90 * 60 - max(0, deadline - time.monotonic())) // 60)
+        if elapsed >= last_notice + 15:
+            report_progress(job_id, 100, "Waiting for your Telegram approval")
+            last_notice = elapsed
+        time.sleep(10)
+    raise TimeoutError("Telegram review timed out after 90 minutes. The video was not uploaded.")
 
 
 def fetch_youtube_credentials() -> Path:
@@ -168,9 +232,8 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
             (workspace / "story.json").write_text(json.dumps(_preview_story(kind), ensure_ascii=False, indent=2), encoding="utf-8")
             token_path = None
         else:
-            token_path = fetch_youtube_credentials()
-            # Validate owner consent before spending image-generation budget.
-            build_authorized_client(str(token_path))
+            # Do not access YouTube or upload anything before Telegram approval.
+            token_path = None
 
         voice_provider = (
             FishAudioVoiceProvider(
@@ -201,8 +264,16 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
         if test_only:
             log.info("Preview video rendered successfully: %s", video_path)
             return {"job_id": job_id, "preview_video": str(video_path), "title": story["title"]}
-        thumbnail = workspace / "thumbnail.jpg"
+        # The finished MP4 is sent to Telegram first. The runner waits here;
+        # YouTube credentials are not fetched and no upload happens until approval.
+        send_review_video(job_id, video_path, story)
+        review = wait_for_review(job_id)
+        if review == "rejected":
+            report_job(job_id, "rejected", story=story)
+            return {"job_id": job_id, "status": "rejected", "uploaded": False}
+        token_path = fetch_youtube_credentials()
         youtube = build_authorized_client(str(token_path))
+        thumbnail = workspace / "thumbnail.jpg"
         result = upload_video(
             youtube,
             str(video_path),
