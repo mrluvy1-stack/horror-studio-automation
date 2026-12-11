@@ -64,6 +64,18 @@ jobs:
       QUEUE_DB_PATH: /runner-temp/horror-studio.db
     steps:
       - uses: actions/checkout@v4
+      - name: Normalize and validate job ID
+        id: normalize
+        shell: bash
+        env:
+          RAW_JOB_ID: ${{ inputs.job_id }}
+        run: |
+          normalized="$(printf '%s' "$RAW_JOB_ID" | sed 's/[[:space:]]*$//; s/\\.$//')"
+          if [[ ! "$normalized" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then
+            echo "Invalid job ID. Use 1–64 letters, numbers, or hyphens only."
+            exit 1
+          fi
+          echo "job_id=$normalized" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/piper-voices
@@ -71,6 +83,8 @@ jobs:
       - name: Build production image
         run: docker build -t horror-studio-production .
       - name: Produce and schedule video
+        env:
+          JOB_ID: ${{ steps.normalize.outputs.job_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/piper-voices" "$RUNNER_TEMP/horror-studio"
           TEST_ONLY_ARGS=()
@@ -92,15 +106,15 @@ jobs:
         if: inputs.test_only && success()
         uses: actions/upload-artifact@v4
         with:
-          name: horror-studio-preview-${{ inputs.job_id }}
-          path: ${{ runner.temp }}/horror-studio/${{ inputs.job_id }}/final.mp4
+          name: horror-studio-preview-${{ steps.normalize.outputs.job_id }}
+          path: ${{ runner.temp }}/horror-studio/${{ steps.normalize.outputs.job_id }}/final.mp4
           retention-days: 3
           if-no-files-found: error
       - name: Preserve failed job assets for inspection
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: horror-studio-failed-${{ inputs.job_id }}
-          path: ${{ runner.temp }}/horror-studio/${{ inputs.job_id }}
+          name: horror-studio-failed-${{ steps.normalize.outputs.job_id }}
+          path: ${{ runner.temp }}/horror-studio/${{ steps.normalize.outputs.job_id }}
           retention-days: 3
           if-no-files-found: ignore
