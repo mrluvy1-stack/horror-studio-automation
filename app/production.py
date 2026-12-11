@@ -106,8 +106,31 @@ class ProductionPipeline:
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise ProductionError("Renderer did not produce a non-empty final video.")
         if kind == "longform":
-            self._progress(97, "Creating long-form thumbnail")
-            render_thumbnail(workspace / "scene-001.jpg", story["title"], workspace / "thumbnail.jpg")
+            self._progress(96, "Designing cinematic long-form thumbnail")
+            thumbnail_art = workspace / "thumbnail-art.jpg"
+            # Create a dedicated wide thumbnail image from the film's opening
+            # visual, rather than reusing a random video frame.
+            opening_visual = story["scenes"][0]["image_prompt"]
+            thumbnail_prompt = (
+                "Create a striking 16:9 YouTube horror movie thumbnail image, "
+                "cinematic photorealistic illustrated horror poster, one instantly "
+                "readable central mystery, dramatic face or ominous silhouette, "
+                "strong foreground/background separation, deep shadows, controlled "
+                "crimson accents, high contrast, crisp focal subject, atmospheric "
+                "fog and cinematic lighting. Compose the subject on the right half "
+                "and leave uncluttered darker negative space on the left for large "
+                "title lettering. No words, no letters, no logos, no watermark. "
+                f"Film title: {story['title'][:90]}. Visual concept: {opening_visual[:900]}"
+            )
+            try:
+                self.image_provider.generate_scene(thumbnail_prompt[:2048], str(thumbnail_art))
+                thumbnail_source = thumbnail_art
+            except Exception:
+                # Preserve delivery if a separate thumbnail image call is unavailable.
+                thumbnail_source = workspace / "scene-001.jpg"
+                self._progress(97, "Using opening scene as thumbnail fallback")
+            render_thumbnail(thumbnail_source, story["title"], workspace / "thumbnail.jpg",
+                             brand="HORROR STUDIO")
         self._progress(100, "Video passed media checks")
         return str(output_path)
 
