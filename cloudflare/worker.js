@@ -519,8 +519,8 @@ async function completeJob(request, env, jobId) {
         `Horror Studio video scheduled: https://youtu.be/${body.youtube_video_id}\nRelease: ${body.publish_at || "as scheduled"}${body.warning ? "\nNote: " + body.warning.slice(0,700) : ""}`);
     }
   } else {
-    await env.DB.prepare("UPDATE jobs SET status='failed',error=?,story_json=?,updated_at=? WHERE id=?")
-      .bind(String(body.error || "Production failed").slice(0,2000), body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
+    await env.DB.prepare("UPDATE jobs SET status='failed',youtube_video_id=COALESCE(?,youtube_video_id),error=?,story_json=?,started_at=NULL,progress_message='Failed',updated_at=? WHERE id=?")
+      .bind(body.youtube_video_id || null, String(body.error || "Production failed").slice(0,2000), body.story ? JSON.stringify(body.story) : null, stamp, jobId).run();
     await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
       `Horror Studio production failed for job ${String(jobId).slice(0,8)}.\n${String(body.error || "Unknown error").slice(0,1000)}`);
   }
