@@ -73,6 +73,24 @@ jobs:
             exit 1
           fi
           echo "job_id=$normalized" >> "$GITHUB_OUTPUT"
+      - name: Verify Cloudflare scheduler claimed this job
+        shell: bash
+        env:
+          JOB_ID: ${{ steps.normalize.outputs.job_id }}
+          JOB_KIND: ${{ inputs.kind }}
+          JOB_PUBLISH_AT: ${{ inputs.publish_at }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer ${WORKER_ACTION_SECRET}" \
+            "${WORKER_BASE_URL%/}/internal/jobs/${JOB_ID}")"
+          if ! jq -e --arg kind "${JOB_KIND}" --arg publish_at "${JOB_PUBLISH_AT}" \
+            '.status == "processing" and .kind == $kind and .publish_at == $publish_at' \
+            >/dev/null <<<"$response"; then
+            echo "Refusing to render: Cloudflare has not claimed this exact job for production."
+            exit 1
+          fi
+          echo "Cloudflare job claim verified."
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/piper-voices
