@@ -142,10 +142,6 @@ User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a 
             raise StoryGenerationError("Set GEMINI_API_KEY in the private deployment environment.")
         if kind not in {"short", "longform"}:
             raise ValueError("kind must be short or longform")
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{quote(self.model, safe='')}:generateContent"
-        )
         body = {
             "contents": [{"role": "user", "parts": [{"text": self._prompt(kind, prompt)}]}],
             "generationConfig": {
@@ -154,33 +150,50 @@ User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a 
                 "responseMimeType": "application/json",
             },
         }
-        request = Request(
-            url, data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
-            method="POST",
-        )
-        retry_delays = (20, 60, 120)
-        for attempt in range(len(retry_delays) + 1):
-            try:
-                with urlopen(request, timeout=self.timeout) as response:
-                    payload = json.loads(response.read().decode("utf-8"))
-                break
-            except HTTPError as exc:
-                detail = exc.read().decode("utf-8", errors="replace")[:800]
-                if exc.code in {429, 500, 502, 503, 504} and attempt < len(retry_delays):
-                    retry_after = exc.headers.get("Retry-After") if exc.headers else None
-                    try:
-                        delay = min(180, max(1, int(retry_after))) if retry_after else retry_delays[attempt]
-                    except (TypeError, ValueError):
-                        delay = retry_delays[attempt]
-                    time.sleep(delay)
-                    continue
-                raise StoryGenerationError(f"Gemini API HTTP {exc.code}: {detail}") from exc
-            except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-                if attempt < len(retry_delays):
-                    time.sleep(retry_delays[attempt])
-                    continue
-                raise StoryGenerationError(f"Gemini story request failed after retries: {exc}") from exc
+
+        def request_model(model: str) -> dict:
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{quote(model, safe='')}:generateContent"
+            )
+            request = Request(
+                url, data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+                method="POST",
+            )
+            retry_delays = (20, 60, 120)
+            for attempt in range(len(retry_delays) + 1):
+                try:
+                    with urlopen(request, timeout=self.timeout) as response:
+                        return json.loads(response.read().decode("utf-8"))
+                except HTTPError as exc:
+                    detail = exc.read().decode("utf-8", errors="replace")[:800]
+                    if exc.code in {429, 500, 502, 503, 504} and attempt < len(retry_delays):
+                        retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                        try:
+                            delay = min(180, max(1, int(retry_after))) if retry_after else retry_delays[attempt]
+                        except (TypeError, ValueError):
+                            delay = retry_delays[attempt]
+                        time.sleep(delay)
+                        continue
+                    raise StoryGenerationError(f"Gemini API HTTP {exc.code}: {detail}") from exc
+                except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    if attempt < len(retry_delays):
+                        time.sleep(retry_delays[attempt])
+                        continue
+                    raise StoryGenerationError(f"Gemini story request failed after retries: {exc}") from exc
+            raise StoryGenerationError("Gemini story request exhausted its retry attempts.")
+
+        try:
+            payload = request_model(self.model)
+        except StoryGenerationError as primary_error:
+            # Google's 503/504 responses are capacity/availability failures;
+            # try the lighter supported Flash-Lite model before failing the job.
+            if self.model == "gemini-3.5-flash-lite" or not any(
+                marker in str(primary_error) for marker in ("Gemini API HTTP 503:", "Gemini API HTTP 504:")
+            ):
+                raise
+            payload = request_model("gemini-3.5-flash-lite")
 
         raw = self._extract_text(payload)
         raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I)
