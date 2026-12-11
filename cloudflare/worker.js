@@ -568,6 +568,14 @@ export default {
     if (url.pathname === "/telegram/webhook" && request.method === "POST") return handleTelegram(request, env);
     if (url.pathname === "/oauth/youtube/callback" && request.method === "GET") return oauthCallback(request, env);
     if (url.pathname === "/internal/usage/reserve" && request.method === "POST") return reserveUsage(request, env);
+    if (url.pathname === "/internal/dispatch" && request.method === "POST") {
+      if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+      await ensureUpcomingJobs(env);
+      await expireStuckJobs(env);
+      await dispatchNextJob(env);
+      const active = await env.DB.prepare("SELECT id,kind,status,progress_message FROM jobs WHERE status IN ('processing','review_pending','approved') ORDER BY updated_at DESC LIMIT 1").first();
+      return json({ ok: true, active: active || null });
+    }
     if (url.pathname === "/internal/usage" && request.method === "GET") {
       if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
       return json(await currentUsage(env));
