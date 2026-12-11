@@ -1,0 +1,31 @@
+name: Register Telegram webhook
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/register-telegram-webhook.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Register this Worker as the Telegram webhook
+        env:
+          WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
+          WORKER_ACTION_SECRET: ${{ secrets.WORKER_ACTION_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WORKER_BASE_URL:-}" ] || [ -z "${WORKER_ACTION_SECRET:-}" ]; then
+            echo "Required GitHub Actions secrets are missing."
+            exit 1
+          fi
+          response="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer ${WORKER_ACTION_SECRET}" \
+            "${WORKER_BASE_URL%/}/internal/telegram/set-webhook")"
+          echo "$response" | python -c 'import json,sys; d=json.load(sys.stdin); print("Telegram webhook registration:", d.get("description", d)); sys.exit(0 if d.get("ok") else 1)'
