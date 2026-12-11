@@ -98,6 +98,8 @@ async function dispatchNextJob(env) {
   const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending','approved')").first();
   if (Number(active?.n || 0) > 0) return;
   const now = new Date().toISOString();
+  const cooldown = await env.DB.prepare("SELECT value FROM app_settings WHERE key='production_cooldown_until'").first();
+  if (cooldown?.value && cooldown.value > now) return;
   const job = await env.DB.prepare(
     "SELECT * FROM jobs WHERE status='queued' AND publish_at>? AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at LIMIT 1"
   ).bind(new Date(Date.now() + UPLOAD_BUFFER_MS).toISOString(), now).first();
@@ -405,17 +407,22 @@ async function youtubeToken(request, env) {
   });
 }
 async function cooldownNextJob(env, completedJobId) {
+  await ensureAppSettings(env);
   const next = await env.DB.prepare(
     "SELECT id,publish_at FROM jobs WHERE status='queued' AND id<>? ORDER BY publish_at LIMIT 1"
   ).bind(completedJobId).first();
-  if (!next) return;
   const nowMs = Date.now();
-  const hoursUntilRelease = (new Date(next.publish_at).getTime() - nowMs) / 3600000;
+  const hoursUntilRelease = next ? (new Date(next.publish_at).getTime() - nowMs) / 3600000 : 0;
   const waitHours = hoursUntilRelease >= 12 ? 5 : hoursUntilRelease >= 6 ? 2 : 1;
   const availableAt = new Date(nowMs + waitHours * 3600000).toISOString();
   await env.DB.prepare(
-    "UPDATE jobs SET available_at=CASE WHEN available_at IS NULL OR available_at<? THEN ? ELSE available_at END,updated_at=? WHERE id=? AND status='queued'"
-  ).bind(availableAt, availableAt, new Date().toISOString(), next.id).run();
+    "INSERT INTO app_settings(key,value,updated_at) VALUES('production_cooldown_until',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+  ).bind(availableAt, new Date().toISOString()).run();
+  if (next) {
+    await env.DB.prepare(
+      "UPDATE jobs SET available_at=CASE WHEN available_at IS NULL OR available_at<? THEN ? ELSE available_at END,updated_at=? WHERE id=? AND status='queued'"
+    ).bind(availableAt, availableAt, new Date().toISOString(), next.id).run();
+  }
   await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
     `Horror Studio finished the previous job. The next video will start after a ${waitHours}-hour cooldown.`);
 }
