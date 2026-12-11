@@ -103,7 +103,7 @@ def send_review_video(job_id: str, video_path: Path, story: dict) -> None:
         raise RuntimeError(f"Telegram review delivery failed: {result.get('error', 'unknown error')}")
 
 
-def wait_for_review(job_id: str, timeout_seconds: int = 90 * 60) -> str:
+def wait_for_review(job_id: str, timeout_seconds: int = 4 * 60 * 60) -> str:
     """Wait for the owner to approve or reject the video in Telegram."""
     deadline = time.monotonic() + timeout_seconds
     last_notice = 0
@@ -114,12 +114,12 @@ def wait_for_review(job_id: str, timeout_seconds: int = 90 * 60) -> str:
             return status
         if status != "review_pending":
             raise RuntimeError(f"Unexpected review state: {status or 'missing'}")
-        elapsed = int((90 * 60 - max(0, deadline - time.monotonic())) // 60)
+        elapsed = int((4 * 60 * 60 - max(0, deadline - time.monotonic())) // 60)
         if elapsed >= last_notice + 15:
             report_progress(job_id, 100, "Waiting for your Telegram approval")
             last_notice = elapsed
         time.sleep(10)
-    raise TimeoutError("Telegram review timed out after 90 minutes. The video was not uploaded.")
+    raise TimeoutError("Telegram review timed out after four hours. The video was not uploaded.")
 
 
 def fetch_youtube_credentials() -> Path:
