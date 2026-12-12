@@ -260,18 +260,6 @@ User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a 
                 raise StoryGenerationError(
                     f"Gemini storyboard failed validation after one repair attempt: {repair_error}"
                 ) from repair_error
-, ending):
-        raise StoryGenerationError("Final scene must end with a complete sentence.")
-    if re.search(r"\\b(?:to be continued|what happens next|before .* can|before .* could|and then|but then)\\s*[.!?…]*$", ending, re.I):
-        raise StoryGenerationError("Final scene ends on an unresolved cliffhanger.")
-    total_duration = sum(scene["duration"] for scene in normalized)
-    if kind == "short" and not 30 <= total_duration <= 60:
-        raise StoryGenerationError("Short total scene duration must be between 30 and 60 seconds.")
-    if kind == "longform" and not 480 <= total_duration <= 720:
-        raise StoryGenerationError("Long-form total scene duration must be between 480 and 720 seconds.")
-    data["scenes"] = normalized
-    data["kind"] = kind
-    return data
 
 
 class GeminiStoryProvider:
