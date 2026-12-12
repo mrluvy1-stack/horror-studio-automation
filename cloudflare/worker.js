@@ -475,6 +475,17 @@ async function sendReviewVideo(request, env, jobId) {
   }
   await env.DB.prepare("UPDATE jobs SET progress_message='Video sent to Telegram for approval',updated_at=? WHERE id=? AND status='review_pending'")
     .bind(new Date().toISOString(), jobId).run();
+  // One-off manual review can temporarily pause auto-publishing for this job,
+  // then restore the owner's normal auto-publish preference once the review
+  // message has actually been delivered. The current runner still waits for
+  // this job's explicit approval.
+  const restoreFlag = await env.DB.prepare("SELECT value FROM app_settings WHERE key='restore_auto_publish_after_review'").first();
+  if (restoreFlag?.value === "true") {
+    const stamp = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('auto_publish','true',?) ON CONFLICT(key) DO UPDATE SET value='true',updated_at=excluded.updated_at").bind(stamp).run();
+    await env.DB.prepare("UPDATE app_settings SET value='false',updated_at=? WHERE key='restore_auto_publish_after_review'").bind(stamp).run();
+    await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID, "Manual review delivered. Automatic publishing has been restored for future jobs; this video still needs your approval.");
+  }
   return json({ ok: true, telegram_message_id: result.result?.message_id });
 }
 async function progressJob(request, env, jobId) {
