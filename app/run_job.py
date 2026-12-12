@@ -300,13 +300,14 @@ def execute_job(job_id: str, kind: str, publish_at: str, prompt: str = "", test_
     if workspace_root not in workspace.parents:
         raise ValueError("Job workspace escaped its root directory.")
     workspace.mkdir(parents=True, exist_ok=True)
-    try:
-        stored = _worker_request(f"/internal/jobs/{job_id}")
-        if stored.get("story_json") and not (workspace / "story.json").is_file():
-            (workspace / "story.json").write_text(stored["story_json"], encoding="utf-8")
-    except Exception:
-        # New jobs have no stored script yet; normal production can proceed.
-        pass
+    if not test_only:
+        try:
+            stored = _worker_request(f"/internal/jobs/{job_id}")
+            if stored.get("story_json") and not (workspace / "story.json").is_file():
+                (workspace / "story.json").write_text(stored["story_json"], encoding="utf-8")
+        except Exception:
+            # New jobs have no stored script yet; normal production can proceed.
+            pass
 
     uploaded_video_id = None
     story = None
