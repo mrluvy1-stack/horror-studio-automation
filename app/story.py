@@ -62,15 +62,35 @@ def validate_storyboard(data: dict, kind: str) -> dict:
         sound_effect_prompt = scene.get("sound_effect_prompt") or "subtle eerie wind with a distant low rumble"
         if not isinstance(sound_effect_prompt, str):
             raise StoryGenerationError(f"Scene {index} sound_effect_prompt must be text.")
+        # Older Gemini outputs sometimes repeated the full style/character/setting
+        # bible inside every scene prompt. Keep only the actual scene description,
+        # otherwise the 2048-character FLUX limit truncates the visual action at the end.
+        scene_visual = image_prompt.strip()
+        if "Scene:" in scene_visual:
+            scene_visual = scene_visual.rsplit("Scene:", 1)[-1].strip()
+        scene_visual = re.sub(r"^(?:Visual style|Character continuity|Setting continuity):.*?(?=(?:Scene:)|$)", "", scene_visual, flags=re.I).strip()
+        shot_directions = (
+            "establishing wide shot showing the location and geography, no face close-up",
+            "medium action shot showing the character interacting with the environment",
+            "environmental cutaway of the place, weather, road, doorway, or important object; no person unless essential",
+            "over-the-shoulder composition showing what the character sees",
+            "point-of-view shot from the character's position, showing the path or object ahead",
+            "insert detail shot of the clue, hands, prop, footprint, or evidence; not a face portrait",
+            "side-on medium shot showing body language and surrounding space",
+            "wide aftermath shot showing the consequence and changed environment",
+        )
+        shot_direction = shot_directions[(index - 1) % len(shot_directions)]
+        compact_prompt = (
+            f"Style: {data['visual_style'][:140]}. "
+            f"Recurring character reference: {data['character_bible'][:180]}. "
+            f"Location continuity: {data['setting_bible'][:180]}. "
+            f"Composition: {shot_direction}. "
+            f"Depict this exact narrated beat, not a generic portrait: {scene_visual}"
+        )
         normalized_scene = {
             "narration": narration.strip(),
             "sound_effect_prompt": sound_effect_prompt.strip()[:500],
-            "image_prompt": (
-                f"Visual style: {data['visual_style']}. "
-                f"Character continuity: {data['character_bible']}. "
-                f"Setting continuity: {data['setting_bible']}. "
-                f"Scene: {image_prompt.strip()}"
-            )[:2048],
+            "image_prompt": compact_prompt[:2048],
             "duration": duration,
         }
         normalized.append(normalized_scene)
@@ -120,11 +140,11 @@ Return ONLY valid JSON, with exactly these top-level fields:
 "setting_bible" (fixed setting details), and "scenes" (array).
 Create {scene_count} scenes. For Shorts, use 3–4.5 seconds per scene and make total scene duration 30–60 seconds. For long-form, use 8–12 seconds per scene and make total scene duration 480–720 seconds (8–12 minutes). Every scene must have:
 "narration" (the complete spoken words for that scene, in reading order),
-"image_prompt" (one detailed cinematic image prompt, visually consistent characters,
-setting, lighting and style; no text or lettering in the image),
+"image_prompt" (one detailed cinematic image prompt for the exact action or visual beat in this scene; no text or lettering),
+"shot_type" (choose a scene-appropriate framing: establishing_wide, environment_cutaway, medium_action, over_shoulder, point_of_view, insert_detail, side_medium, or aftermath_wide; vary framing across consecutive scenes and do not default to character face close-ups),
 "duration" (number of seconds, between 1 and 30),
 "sound_effect_prompt" (brief, specific sound cue such as wardrobe scratching, wet footsteps, demonic growl, breath, whisper, chain drag, impact or wind; no music),
-Use ONE consistent narrator voice for all narration and all quoted character dialogue. Never request, label, or generate separate character voices. Dialogue remains part of the narrator's spoken narration. Add specific nonverbal horror sound effects when appropriate (for example: nonverbal growls, breath, whispers without intelligible words, scratching, wet footsteps, chain drag, impacts, bells, creaks, wind and rain). Sound effects must not speak words or replace narration. Preserve a continuous eerie music bed in the final mix. For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent.
+Use ONE consistent narrator voice for all narration and all quoted character dialogue. Never request, label, or generate separate character voices. Dialogue remains part of the narrator's spoken narration. Add specific nonverbal horror sound effects when appropriate (for example: nonverbal growls, breath, whispers without intelligible words, scratching, wet footsteps, chain drag, impacts, bells, creaks, wind and rain). Sound effects must not speak words or replace narration. Preserve a continuous eerie music bed in the final mix. For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent across scenes, but do not show a character in every image. Treat visuals as cinematic story coverage, not a slideshow of narrator portraits. When narration describes travel or walking, show the road, corridor, route, or landscape; when it describes a location, show the location; when it describes an object or clue, show that object; when someone speaks, vary between medium shots, over-the-shoulder views, listener reactions, and relevant surroundings. Use close-ups sparingly and only when the narrated beat is specifically about a face or tiny detail. Each scene must have a visibly different composition from the previous scene while maintaining character and setting continuity.
 Creator brand: HORROR STUDIO. Do not mention AI.
 User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a worldwide audience."}
 """
