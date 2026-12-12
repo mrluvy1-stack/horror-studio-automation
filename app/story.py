@@ -76,10 +76,15 @@ def validate_storyboard(data: dict, kind: str) -> dict:
         normalized.append(normalized_scene)
     # Fail closed on endings that are structurally incomplete or obviously cliff-hanging.
     ending = normalized[-1]["narration"].strip()
-    ending_words = re.findall(r"\\b[\\w']+\\b", ending)
+    ending_words = re.findall(r"\b[\w']+\b", ending)
     if len(ending_words) < 8:
         raise StoryGenerationError("Final scene must contain a complete, meaningful ending (at least 8 words).")
-    if not re.search(r'[.!?][\"\'’”)]?    if kind == "short" and not 30 <= total_duration <= 60:
+    if not re.search(r"[.!?][\"'’”)]?$", ending):
+        raise StoryGenerationError("Final scene must end with a complete sentence.")
+    if re.search(r"\b(?:to be continued|what happens next|before .* can|before .* could|and then|but then)\s*[.!?…]*$", ending, re.I):
+        raise StoryGenerationError("Final scene ends on an unresolved cliffhanger.")
+    total_duration = sum(scene["duration"] for scene in normalized)
+    if kind == "short" and not 30 <= total_duration <= 60:
         raise StoryGenerationError("Short total scene duration must be between 30 and 60 seconds.")
     if kind == "longform" and not 480 <= total_duration <= 720:
         raise StoryGenerationError("Long-form total scene duration must be between 480 and 720 seconds.")
