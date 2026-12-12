@@ -94,6 +94,9 @@ async function ensureUpcomingJobs(env) {
   }
 }
 async function dispatchNextJob(env) {
+  // Owner can pause all image/video generation until a specific instant (Lagos time).
+  const pause = await env.DB.prepare("SELECT value FROM app_settings WHERE key='production_pause_until'").first();
+  if (pause?.value && pause.value > new Date().toISOString()) return;
   // Production is deliberately single-file: never run two video jobs at once.
   const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('processing','review_pending','approved')").first();
   if (Number(active?.n || 0) > 0) return;
