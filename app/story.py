@@ -69,17 +69,44 @@ def validate_storyboard(data: dict, kind: str) -> dict:
         if "Scene:" in scene_visual:
             scene_visual = scene_visual.rsplit("Scene:", 1)[-1].strip()
         scene_visual = re.sub(r"^(?:Visual style|Character continuity|Setting continuity):.*?(?=(?:Scene:)|$)", "", scene_visual, flags=re.I).strip()
-        shot_directions = (
-            "establishing wide shot showing the location and geography, no face close-up",
-            "medium action shot showing the character interacting with the environment",
-            "environmental cutaway of the place, weather, road, doorway, or important object; no person unless essential",
-            "over-the-shoulder composition showing what the character sees",
-            "point-of-view shot from the character's position, showing the path or object ahead",
-            "insert detail shot of the clue, hands, prop, footprint, or evidence; not a face portrait",
-            "side-on medium shot showing body language and surrounding space",
-            "wide aftermath shot showing the consequence and changed environment",
-        )
-        shot_direction = shot_directions[(index - 1) % len(shot_directions)]
+        # Choose coverage from the actual beat, not a blind repeating shot cycle.
+        # This makes movement, reactions, speakers and supernatural subjects visible.
+        beat = f"{narration} {scene_visual}".lower()
+        supplied_shot = str(scene.get("shot_type") or "").lower()
+        if re.search(r"\\b(runn?ing|sprint|chasing|pursu(?:ed|ing)|flee(?:s|ing)?|raced|bolted|escaped)\\b", beat):
+            shot_direction = "dynamic full-body tracking shot with clear running motion, stride, direction of travel and visible environment; show the route, not a static portrait"
+        elif re.search(r"\\b(walk(?:s|ed|ing)?|stroll(?:s|ed|ing)?|approach(?:es|ed|ing)?|enter(?:s|ed|ing)?|leave(?:s|s|d|ing)?|cross(?:es|ed|ing)?)\\b", beat):
+            shot_direction = "wide or medium side/rear tracking shot showing the character physically walking along the actual road, corridor or path, with clear footsteps, body movement and destination"
+        elif re.search(r"\\b(ghost|spirit|phantom|apparition|demon)\\b", beat) and re.search(r"\\b(say|says|said|speak|speaks|spoke|whisper|whispers|whispered|talk|talks|shout|shouts)\\b", beat):
+            shot_direction = "show the supernatural speaker clearly in-frame as the active subject, visibly communicating through posture and expression; include the listener only if the beat calls for it"
+        elif re.search(r"\\b(shock(?:ed)?|stunned|gasp(?:s|ed)?|scream(?:s|ed|ing)?|terrifi(?:ed|es)|freez(?:es|ing)|recoil(?:s|ed)?)\\b", beat):
+            shot_direction = "reaction shot showing the character's full visible shocked body language, face and what caused the reaction; do not substitute a generic portrait"
+        elif re.search(r"\\b(grab(?:s|bed|bing)?|attack(?:s|ed|ing)?|strik(?:es|ing)|fall(?:s|en|ing)?|slam(?:s|med|ming)?|break(?:s|ing)|burst(?:s|ing)?|open(?:s|ed|ing) the door)\\b", beat):
+            shot_direction = "clear medium-wide action frame capturing the physical action at its decisive moment, with readable movement, contact and surrounding space"
+        elif re.search(r"\\b(point(?:s|ed|ing)?|hold(?:s|ing)? up|show(?:s|ed|ing)?|discover(?:s|ed|ing)?|find(?:s|ing)?|notice(?:s|d|ing)?)\\b", beat):
+            shot_direction = "purposeful insert or over-the-shoulder shot clearly showing the discovered object, clue or evidence and the character interacting with it"
+        else:
+            shot_map = {
+                "establishing_wide": "establishing wide shot showing the location and geography",
+                "environment_cutaway": "environmental cutaway showing the relevant place, weather, road, doorway or object",
+                "medium_action": "medium action shot showing the character physically doing the narrated action",
+                "over_shoulder": "over-the-shoulder composition showing the subject or danger in front of the character",
+                "point_of_view": "point-of-view shot from the character's position, showing what they see",
+                "insert_detail": "insert detail shot of the clue, hands, prop, footprint or evidence",
+                "side_medium": "side-on medium shot showing body language and surrounding space",
+                "aftermath_wide": "wide aftermath shot showing the consequence and changed environment",
+            }
+            shot_direction = shot_map.get(supplied_shot, (
+                "establishing wide shot showing the location and geography",
+                "medium action shot showing the character interacting with the environment",
+                "environmental cutaway showing the relevant place, road, doorway or important object",
+                "over-the-shoulder composition showing what the character sees",
+                "point-of-view shot showing the path or object ahead",
+                "insert detail shot of the clue, hands or evidence",
+                "side-on medium shot showing body language and surrounding space",
+                "wide aftermath shot showing the consequence and changed environment",
+            )[(index - 1) % 8])
+        
         compact_prompt = (
             f"Style: {data['visual_style'][:140]}. "
             f"Recurring character reference: {data['character_bible'][:180]}. "
@@ -148,7 +175,7 @@ Create {scene_count} scenes. For Shorts, use 3–4.5 seconds per scene and make 
 "shot_type" (choose a scene-appropriate framing: establishing_wide, environment_cutaway, medium_action, over_shoulder, point_of_view, insert_detail, side_medium, or aftermath_wide; vary framing across consecutive scenes and do not default to character face close-ups),
 "duration" (number of seconds, between 1 and 30),
 "sound_effect_prompt" (brief, specific sound cue such as wardrobe scratching, wet footsteps, demonic growl, breath, whisper, chain drag, impact or wind; no music),
-Use ONE consistent narrator voice for all narration and all quoted character dialogue. Never request, label, or generate separate character voices. Dialogue remains part of the narrator's spoken narration. Add specific nonverbal horror sound effects when appropriate (for example: nonverbal growls, breath, whispers without intelligible words, scratching, wet footsteps, chain drag, impacts, bells, creaks, wind and rain). Sound effects must not speak words or replace narration. Preserve a continuous eerie music bed in the final mix. For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent across scenes, but do not show a character in every image. Treat visuals as cinematic story coverage, not a slideshow of narrator portraits. When narration describes travel or walking, show the road, corridor, route, or landscape; when it describes a location, show the location; when it describes an object or clue, show that object; when someone speaks, vary between medium shots, over-the-shoulder views, listener reactions, and relevant surroundings. Use close-ups sparingly and only when the narrated beat is specifically about a face or tiny detail. Each scene must have a visibly different composition from the previous scene while maintaining character and setting continuity.
+Use ONE consistent narrator voice for all narration and all quoted character dialogue. Never request, label, or generate separate character voices. Dialogue remains part of the narrator's spoken narration. Add specific nonverbal horror sound effects when appropriate (for example: nonverbal growls, breath, whispers without intelligible words, scratching, wet footsteps, chain drag, impacts, bells, creaks, wind and rain). Sound effects must not speak words or replace narration. Preserve a continuous eerie music bed in the final mix. For every Short, tell one COMPLETE, self-contained story with a clear beginning, escalation, climax, and resolved ending; never end mid-action or leave the central danger unexplained. Plant one small, visually noticeable clue in the opening scenes, then reveal its meaning in the final scenes so the ending rewards an immediate rewatch. The twist must make earlier details click into place, not replace the actual resolution. Finish with a memorable final line and image. Keep Shorts narration tight enough to fit comfortably within 60 seconds; prefer short sentences and roughly 75–105 spoken words total. Use brisk but understandable scene pacing. For long-form, also provide a coherent resolution. Do not include camera instructions in narration. Avoid graphic gore. Keep character appearance consistent across scenes, but do not show a character in every image. Treat visuals as cinematic story coverage, not a slideshow of narrator portraits. ACTION-ACCURATE VISUAL RULES (mandatory): Match every image to the exact action happening in its narration. If a character runs, show a full-body running pose with visible stride and the route or danger they are running from/to; if they walk, show them physically walking along the road, hallway or path, not standing still. If someone is shocked, show a clear reaction with readable body language and the cause of the shock. If someone screams, falls, hides, opens a door, fights, grabs, points, discovers an object, looks behind them or escapes, depict that exact action at its decisive moment. If a ghost, spirit or demon is the one speaking, show that supernatural speaker clearly; if a human is speaking, show the human speaker; if one character listens, show the listener's reaction when that is the narrated beat. For dialogue between two characters, use a two-shot, speaker/listener coverage or over-the-shoulder composition as appropriate. When narration describes travel or walking, show the road, corridor, route, or landscape; when it describes a location, show the location; when it describes an object or clue, show that object. Do not turn action scenes into static character portraits. Use close-ups sparingly and only when the narrated beat is specifically about a face or tiny detail. Vary camera angle and shot size while preserving character and setting continuity.
 Creator brand: HORROR STUDIO. Do not mention AI.
 User brief: {brief.strip() or "Invent a fresh supernatural horror premise for a worldwide audience."}
 """
