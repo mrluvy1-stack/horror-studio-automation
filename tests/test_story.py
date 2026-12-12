@@ -9,7 +9,7 @@ def sample(count=10):
         "description": "A chilling mystery.",
         "tags": ["horror", "#mystery"],
         "scenes": [
-            {"narration": f"Scene {i}.", "image_prompt": f"Dark hallway, frame {i}.", "duration": 5}
+            {"narration": ("At last, the locked door opened, and the missing child came home." if i == count else f"Scene {i} unfolds in the dark."), "image_prompt": f"Dark hallway, frame {i}.", "duration": 5}
             for i in range(count)
         ],
     }
@@ -100,3 +100,21 @@ def test_legacy_character_voice_segments_are_ignored():
     result = validate_storyboard(data, "short")
     assert result["scenes"][0]["narration"] == "Scene 0."
     assert "voice_segments" not in result["scenes"][0]
+
+
+def test_rejects_short_or_unresolved_final_scene():
+    data = sample()
+    data["scenes"][-1]["narration"] = "And then it happened."
+    with pytest.raises(StoryGenerationError, match="at least 8 words"):
+        validate_storyboard(data, "short")
+    data = sample()
+    data["scenes"][-1]["narration"] = "She escaped the house, but then..."
+    with pytest.raises(StoryGenerationError, match="unresolved cliffhanger"):
+        validate_storyboard(data, "short")
+
+
+def test_rejects_final_scene_without_sentence_ending():
+    data = sample()
+    data["scenes"][-1]["narration"] = "At last the locked door opened and the missing child came home"
+    with pytest.raises(StoryGenerationError, match="complete sentence"):
+        validate_storyboard(data, "short")
