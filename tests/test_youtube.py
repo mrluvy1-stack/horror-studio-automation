@@ -53,12 +53,12 @@ def test_scheduled_upload_sets_private_and_publish_at(monkeypatch, tmp_path):
     client = FakeYouTube({"id": "abc123"})
     result = yt.upload_video(
         client, "render.mp4", "Title", "Description", ["horror"],
-        publish_at="2026-12-11T17:00:00Z",
+        publish_at="2099-12-11T17:00:00Z",
     )
     assert result["id"] == "abc123"
     body = client._videos.request[0]["body"]
     assert body["status"]["privacyStatus"] == "private"
-    assert body["status"]["publishAt"] == "2026-12-11T17:00:00Z"
+    assert body["status"]["publishAt"] == "2099-12-11T17:00:00Z"
 
 
 def test_cleanup_only_after_upload_and_thumbnail_success(monkeypatch):
@@ -95,7 +95,7 @@ def test_scheduled_upload_rejects_public_privacy(monkeypatch):
     with pytest.raises(ValueError, match="initially be private"):
         yt.upload_video(
             FakeYouTube({"id": "abc"}), "render.mp4", "Title", "Description", [],
-            privacy="public", publish_at="2026-12-11T17:00:00Z",
+            privacy="public", publish_at="2099-12-11T17:00:00Z",
         )
 
 
