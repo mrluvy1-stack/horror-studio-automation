@@ -11,7 +11,7 @@ class FakeStory:
             "description": "A horror tale.",
             "tags": ["horror"],
             "scenes": [
-                {"narration": f"Whisper {i}", "image_prompt": f"Scene {i}, cinematic horror", "duration": 5}
+                {"narration": ("The whisper faded as the locked school doors finally opened." if i == (14 if kind == "short" else 39) else f"Whisper {i}"), "image_prompt": f"Scene {i}, cinematic horror", "duration": 5}
                 for i in range(10 if kind == "short" else 40)
             ],
         }
