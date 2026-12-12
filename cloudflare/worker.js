@@ -62,7 +62,7 @@ function splitTimes(value, fallback) {
 }
 async function ensureUpcomingJobs(env) {
   const timezone = env.APP_TIMEZONE || "Africa/Lagos";
-  const days = Math.max(1, Math.min(3, Number(env.AUTO_QUEUE_DAYS || 2)));
+  const days = 1; // Only create today's slots; tomorrow's slots are created tomorrow.
   const now = new Date();
   const today = localDateString(now, timezone);
   const longDay = Number(env.LONGFORM_WEEKDAY ?? 5); // Monday=0, Saturday=5
@@ -100,9 +100,12 @@ async function dispatchNextJob(env) {
   const now = new Date().toISOString();
   const cooldown = await env.DB.prepare("SELECT value FROM app_settings WHERE key='production_cooldown_until'").first();
   if (cooldown?.value && cooldown.value > now) return;
-  const job = await env.DB.prepare(
-    "SELECT * FROM jobs WHERE status='queued' AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at LIMIT 1"
-  ).bind(now).first();
+  const candidates = await env.DB.prepare(
+    "SELECT * FROM jobs WHERE status='queued' AND (available_at IS NULL OR available_at<=?) ORDER BY publish_at"
+  ).bind(now).all();
+  const timezone = env.APP_TIMEZONE || "Africa/Lagos";
+  const today = localDateString(new Date(), timezone);
+  const job = (candidates.results || []).find(row => localDateString(new Date(row.publish_at), timezone) === today);
   if (!job) return;
   const stamp = new Date().toISOString();
   // Atomic guard closes the race between overlapping cron/webhook invocations.
@@ -157,12 +160,24 @@ async function expireStuckJobs(env) {
       `Horror Studio production timed out for job ${row.id.slice(0,8)}. Check GitHub Actions before retrying.`);
   }
 }
-async function expireMissedJobs(_env) {
-  // Scheduled release times are targets, never production cutoffs.
-  // Queued jobs remain eligible until production can safely start.
+async function expireMissedJobs(env) {
+  const timezone = env.APP_TIMEZONE || "Africa/Lagos";
+  const today = localDateString(new Date(), timezone);
+  const queued = await env.DB.prepare("SELECT id,publish_at FROM jobs WHERE status='queued' ORDER BY publish_at").all();
+  for (const job of queued.results || []) {
+    const scheduledDate = localDateString(new Date(job.publish_at), timezone);
+    if (scheduledDate < today) {
+      const stamp = new Date().toISOString();
+      const result = await env.DB.prepare("UPDATE jobs SET status='expired',error=?,progress_message='Missed scheduled day; not carried forward',updated_at=? WHERE id=? AND status='queued'")
+        .bind("Scheduled slot " + scheduledDate + " was missed. It expired and will not publish on a later day.", stamp, job.id).run();
+      if (Number(result?.meta?.changes || 0) > 0) await telegramSend(env, env.TELEGRAM_ALLOWED_USER_ID,
+        "Horror Studio expired job " + job.id.slice(0,8) + " because its scheduled day (" + scheduledDate + ") has passed. It will not be published tomorrow.");
+    }
+  }
 }
 async function runScheduler(env) {
   await ensureUpcomingJobs(env);
+  await expireMissedJobs(env);
   await expireStuckJobs(env);
   await dispatchNextJob(env);
 }
@@ -571,6 +586,7 @@ export default {
     if (url.pathname === "/internal/dispatch" && request.method === "POST") {
       if (!isAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
       await ensureUpcomingJobs(env);
+      await expireMissedJobs(env);
       await expireStuckJobs(env);
       await dispatchNextJob(env);
       const active = await env.DB.prepare("SELECT id,kind,status,progress_message FROM jobs WHERE status IN ('processing','review_pending','approved') ORDER BY updated_at DESC LIMIT 1").first();
