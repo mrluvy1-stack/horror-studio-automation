@@ -20,8 +20,8 @@ def test_validate_short_story_normalizes_fields():
     assert result["kind"] == "short"
     assert result["tags"] == ["horror", "mystery"]
     assert len(result["scenes"]) == 10
-    assert "Visual style:" in result["scenes"][0]["image_prompt"]
-    assert "Character continuity:" in result["scenes"][0]["image_prompt"]
+    assert "Style:" in result["scenes"][0]["image_prompt"]
+    assert "Recurring character reference:" in result["scenes"][0]["image_prompt"]
 
 
 def test_short_requires_minimum_scene_count():
@@ -118,3 +118,19 @@ def test_rejects_final_scene_without_sentence_ending():
     data["scenes"][-1]["narration"] = "At last the locked door opened and the missing child came home"
     with pytest.raises(StoryGenerationError, match="complete sentence"):
         validate_storyboard(data, "short")
+
+
+def test_image_prompt_keeps_scene_action_and_varies_composition():
+    data = sample()
+    data["scenes"][0]["image_prompt"] = (
+        "Visual style: old style. Character continuity: old bible. "
+        "Setting continuity: old place. Scene: Wide view of a winding road "
+        "through the storm toward the abandoned monastery."
+    )
+    result = validate_storyboard(data, "short")
+    prompt = result["scenes"][0]["image_prompt"]
+    assert "winding road" in prompt
+    assert "establishing wide shot" in prompt
+    assert len(prompt) < 2048
+    assert "old bible" not in prompt
+    assert "environmental cutaway" in result["scenes"][2]["image_prompt"]
