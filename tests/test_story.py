@@ -134,3 +134,13 @@ def test_image_prompt_keeps_scene_action_and_varies_composition():
     assert len(prompt) < 2048
     assert "old bible" not in prompt
     assert "environmental cutaway" in result["scenes"][2]["image_prompt"]
+
+def test_story_prompt_requires_immediate_hook_and_resolved_ending():
+    prompt = GeminiStoryProvider._prompt("short", "haunted lighthouse")
+    assert "first spoken sentence must grab attention immediately" in prompt
+    assert "Start inside the incident" in prompt
+    assert "By the end of scene 2" in prompt
+    assert "Answer the main story question" in prompt
+    assert "Never cut away during an action" in prompt
+    assert "last spoken line must be short, memorable" in prompt
+
