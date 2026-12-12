@@ -186,16 +186,16 @@ def _preview_story(kind: str) -> dict:
     """Deterministic preview storyboard so rendering can be tested before API/OAuth setup."""
     if kind == "short":
         beats = [
-            ("Every night at 3:17, a bell rang inside Mara's locked bedroom.", "Rainy Victorian house at night, close view of an old brass bell beside a locked bedroom door"),
-            ("She blamed the little brass key hanging by her front door. It never moved.", "Small antique brass key hanging alone on a hook beside the front door"),
-            ("One night, she tied a red thread around the key to prove nobody touched it.", "Woman tying a thin red thread around an antique key on a wall hook"),
-            ("At 3:17, the bell rang. The red thread was still tied—but the key was gone.", "Empty wall hook with a loose red thread hanging beside it in a dim, quiet hallway"),
-            ("A whisper came from inside the bedroom: 'Let me out.'", "Closed bedroom door in darkness, faint light beneath it"),
-            ("Mara opened it. The room was empty, except for wet footprints leading to her mirror.", "Empty old bedroom with wet footprints ending at a tall antique mirror"),
-            ("In the glass, her reflection held the missing key—and smiled before she did.", "Antique mirror showing a smiling reflection holding a brass key while real woman looks terrified"),
-            ("She remembered the clue: the bell had always rung from the side of the mirror.", "Close-up of tiny brass bell mounted on the mirror frame, matching the opening bell"),
-            ("Mara smashed the mirror. The bell stopped, and the reflection vanished.", "Cracked shattered mirror on floor, brass bell fallen silent, dawn light entering"),
-            ("Safe at last, she checked the front door. The red thread was tied around the key again—from the inside.", "Front door hook with brass key and red thread neatly retied, ominous shadow behind it"),
+            ("Mara's reflection was screaming for help—while Mara stood behind it.", "Terrifying antique mirror: the reflection of a young woman screams with both palms pressed against the inside of the glass, while the real woman stands behind her, mouth closed, cinematic wide composition"),
+            ("The trapped reflection pointed at the bedroom door, then vanished.", "Over-the-shoulder view as the reflection points urgently toward a closed bedroom door before disappearing from the mirror"),
+            ("Mara ran down the hallway as wet footprints appeared ahead of her.", "Dynamic full-body tracking shot of Mara sprinting down a narrow Victorian hallway, wet footprints appearing one by one ahead of her"),
+            ("She froze, stunned: the footprints were coming out of her locked bedroom.", "Clear shocked reaction shot of Mara recoiling from wet footprints emerging beneath her locked bedroom door"),
+            ("A pale woman behind the door whispered, 'You left me in the mirror.'", "Visible pale supernatural woman speaking through the narrow gap beneath the bedroom door, ghostly face and mouth clearly communicating, Mara listening in the foreground"),
+            ("Mara walked closer, gripping the brass key she found beneath the mirror.", "Side/rear tracking shot showing Mara cautiously walking toward the mirror with a small brass key in her hand, full body and hallway visible"),
+            ("Inside the glass, the ghost reached toward the key and begged to be freed.", "Point-of-view from Mara: trapped ghost inside mirror reaching toward the brass key, hands pressed to glass, clear supernatural subject"),
+            ("Mara opened the mirror's hidden door, and the ghost stepped into the room.", "Medium-wide decisive action frame: Mara opens a concealed door in the antique mirror as a pale ghost steps out into the room"),
+            ("The mirror shattered; the ghost dissolved peacefully into the dawn light.", "Wide aftermath shot of the mirror shattered on the floor, ghost dissolving peacefully into warm dawn light, Mara safe and visibly relieved"),
+            ("Mara was free; the ghost had crossed over, and the mirror stayed dark.", "Final wide shot of Mara alone in the quiet room at sunrise, broken mirror completely dark and empty, peaceful resolved atmosphere"),
         ]
         duration = 4.5
     else:
