@@ -1,0 +1,71 @@
+name: private-preview-test
+
+on:
+  push:
+    paths:
+      - '.github/workflows/private-preview-test.yml'
+      - 'app/run_job.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: horror-studio-private-preview
+  cancel-in-progress: false
+
+jobs:
+  render-private-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      JOB_ID: preview-${{ github.run_id }}
+      JOB_KIND: short
+      JOB_PUBLISH_AT: '2099-12-31T17:00:00Z'
+      APP_ENV: test
+      APP_TIMEZONE: Africa/Lagos
+      CLOUDFLARE_ACCOUNT_ID: 587391bbd1e6e70cf41664f89cd25985
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_IMAGE_MODEL: '@cf/black-forest-labs/flux-1-schnell'
+      CLOUDFLARE_IMAGE_STEPS: '4'
+      CLOUDFLARE_DAILY_IMAGE_LIMIT: '80'
+      PIPER_VOICE_ID: en_US-john-medium
+      PIPER_DATA_DIR: /runner-temp/piper-voices
+      PIPER_TIMEOUT_SECONDS: '600'
+      JOB_WORKSPACE_ROOT: /runner-temp/horror-studio
+      QUEUE_DB_PATH: /runner-temp/horror-studio.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/piper-voices
+          key: piper-john-medium-v1
+      - name: Build preview renderer
+        run: docker build -t horror-studio-preview .
+      - name: Render private preview (YouTube upload disabled)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_API_TOKEN}" ]]; then
+            echo "CLOUDFLARE_API_TOKEN repository secret is missing."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/piper-voices" "$RUNNER_TEMP/horror-studio"
+          docker run --rm \
+            -v "$RUNNER_TEMP:/runner-temp" \
+            -e JOB_ID -e JOB_KIND -e JOB_PUBLISH_AT \
+            -e APP_ENV -e APP_TIMEZONE \
+            -e CLOUDFLARE_ACCOUNT_ID -e CLOUDFLARE_API_TOKEN \
+            -e CLOUDFLARE_IMAGE_MODEL -e CLOUDFLARE_IMAGE_STEPS -e CLOUDFLARE_DAILY_IMAGE_LIMIT \
+            -e PIPER_VOICE_ID -e PIPER_DATA_DIR -e PIPER_TIMEOUT_SECONDS \
+            -e JOB_WORKSPACE_ROOT -e QUEUE_DB_PATH \
+            horror-studio-preview \
+            python -m app.run_job --job-id "$JOB_ID" --kind short --publish-at "$JOB_PUBLISH_AT" --test-only
+      - name: Upload private preview for inspection
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horror-studio-private-preview-${{ github.run_id }}
+          path: ${{ runner.temp }}/horror-studio/preview-${{ github.run_id }}/
+          retention-days: 3
+          if-no-files-found: error
