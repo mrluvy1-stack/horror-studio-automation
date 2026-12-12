@@ -108,7 +108,7 @@ def test_rejects_short_or_unresolved_final_scene():
     with pytest.raises(StoryGenerationError, match="at least 8 words"):
         validate_storyboard(data, "short")
     data = sample()
-    data["scenes"][-1]["narration"] = "She escaped the house, but then the locked gate slammed shut."
+    data["scenes"][-1]["narration"] = "She escaped the house and ran toward the road, but then..."
     with pytest.raises(StoryGenerationError, match="unresolved cliffhanger"):
         validate_storyboard(data, "short")
 
